@@ -197,7 +197,7 @@ buildRules = ();
 dependencies = (000000000000000000000006,);
 productName = Leaf;
 productReference = 000000000000000000000014;
-productType = "com.apple.product.application";
+productType = "com.apple.product-type.application";
 };
 00000000000000000000006F = {
 isa = PBXBuildFile;
@@ -270,7 +270,7 @@ buildRules = ();
 dependencies = ();
 productName = LeafKeyboard;
 productReference = 000000000000000000000015;
-productType = "com.apple.product.app-extension";
+productType = "com.apple.product-type.app-extension";
 };
 000000000000000000000001 = {
 isa = PBXProject;
