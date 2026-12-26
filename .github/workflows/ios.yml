@@ -56,7 +56,7 @@ jobs:
           if-no-files-found: error
   publish:
     needs: [verify, build]
-    if: github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && inputs.release) || (github.repository == '9jpjm82jgd-ui/YePin' && github.event_name == 'push' && github.event.before == '431cb3149857bf19665d683d2e19ba9e94ef8377' && startsWith(github.event.head_commit.message, 'Release YePin 1.0.16 Alpha')))
+    if: github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && inputs.release) || (github.repository == '9jpjm82jgd-ui/YePin' && github.event_name == 'push' && github.event.before == '7d97cbe5afe7ce3d2deb85cdabf5d78a6c4aa47d' && startsWith(github.event.head_commit.message, 'Release YePin 1.0.16 Alpha')))
     runs-on: ubuntu-latest
     permissions:
       contents: write

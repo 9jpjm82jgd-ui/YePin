@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 
 /// A zero preference means UIKit controls the height. Never turn a measured
 /// height back into a constraint as part of layout.
