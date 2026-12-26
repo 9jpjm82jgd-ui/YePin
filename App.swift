@@ -25,7 +25,7 @@ struct LeafApp: App {
                         Text("普通模式点 ，输入逗号。组合模式同一位置输入句号。长按退格可连续删除。")
                     }
                     Section("关于") {
-                        Text("1.0.9 Alpha · 使用雾凇拼音、清华大学开放中文词库等数据。")
+                        Text("1.0.10 Alpha · 使用雾凇拼音、清华大学开放中文词库等数据。")
                         Text((try? String(contentsOf: Bundle.main.url(forResource: "Notices", withExtension: "txt") ?? URL(fileURLWithPath: "/"), encoding: .utf8)) ?? "").font(.caption)
                     }
                 }.navigationTitle("叶拼")

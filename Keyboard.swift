@@ -110,7 +110,11 @@ final class KeyboardViewController: UIInputViewController {
             b.titleLabel?.adjustsFontSizeToFitWidth = true
             b.titleLabel?.font = .systemFont(ofSize: k.count > 1 ? 17 : 25)
             b.isExclusiveTouch = false
-            b.addTarget(self, action: #selector(tapFeedback), for: .touchDown)
+            if k != "⌫" {
+                b.addTarget(self, action: #selector(tapFeedback), for: .touchDown)
+            } else {
+                b.addTarget(self, action: #selector(cancel(_:)), for: .touchDragExit)
+            }
             b.tintColor = .label
             if k == "空格" { b.addSubview(badge) }
             if k == "表情" {
@@ -300,10 +304,28 @@ final class KeyboardViewController: UIInputViewController {
         raw = ""
         textDocumentProxy.insertText(word)
     }
-    private func erase() {
-        _ = call("cancelLearning")
-        if raw.isEmpty { textDocumentProxy.deleteBackward() } else { raw.removeLast() }
+    @discardableResult
+    private func erase() -> Bool {
+        if raw.isEmpty {
+            let proxy = textDocumentProxy
+            let selected = !(proxy.selectedText ?? "").isEmpty
+            // Some host apps omit context. Fall back to hasText only if it is unavailable.
+            let before = proxy.documentContextBeforeInput
+            guard selected || (before.map { !$0.isEmpty } ?? proxy.hasText) else {
+                _ = call("cancelLearning")
+                refresh()
+                return false
+            }
+            tapFeedback()
+            _ = call("cancelLearning")
+            proxy.deleteBackward()
+        } else {
+            tapFeedback()
+            _ = call("cancelLearning")
+            raw.removeLast()
+        }
         refresh()
+        return true
     }
     @objc private func down(_ b: UIButton) {
         guard let k = b.accessibilityIdentifier else { return }
@@ -312,9 +334,15 @@ final class KeyboardViewController: UIInputViewController {
         last = 0
         switch k {
         case "⌫":
-            erase()
             timer?.invalidate()
-            let t = Timer(timeInterval:0.085,repeats:true) { [weak self] _ in self?.erase() }
+            timer = nil
+            guard erase() else { return }
+            let t = Timer(timeInterval: 0.085, repeats: true) { [weak self] tick in
+                guard let self, self.erase() else {
+                    tick.invalidate()
+                    return
+                }
+            }
             t.fireDate = Date(timeIntervalSinceNow:0.42)
             RunLoop.main.add(t,forMode:.common)
             timer = t
@@ -357,6 +385,7 @@ final class KeyboardViewController: UIInputViewController {
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         timer?.invalidate()
+        timer = nil
         held = false
         _ = call("cancelLearning")
         raw = ""
