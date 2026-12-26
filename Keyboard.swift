@@ -4,30 +4,59 @@ import JavaScriptCore
 final class KeyboardViewController: UIInputViewController {
     private let surface = UIView()
     private let stepper = UIStepper()
-    private let reset = UIButton(type: .system)
-    private let heightKey = "leaf.portraitHeightOffset.v1"
+    private let presets = UISegmentedControl(items: ["系统", "238 pt", "250 pt"])
+    private let heightKey = "leaf.portraitHeight.v2"
+    private var sizing = KeyboardHeight(saved: 0)
+    private var manualHeight: NSLayoutConstraint?
     private var compact: Bool { traitCollection.verticalSizeClass == .compact }
+    private var phone: Bool { traitCollection.userInterfaceIdiom == .phone }
     private var rounded: Bool {
-        if #available(iOS 26.0, *) { return traitCollection.userInterfaceIdiom == .phone }
+        if #available(iOS 26.0, *) { return phone }
         return false
     }
-    private var wantedHeight: CGFloat {
-        KeyboardMetrics.request(compact: compact, rounded: rounded, adjustment: Int(stepper.value))
+
+    private func applyHeight() {
+        guard let target = sizing.request(compact: compact, phone: phone) else {
+            manualHeight?.isActive = false
+            manualHeight = nil
+            return
+        }
+        if let constraint = manualHeight {
+            if constraint.constant != target { constraint.constant = target }
+            if !constraint.isActive { constraint.isActive = true }
+            return
+        }
+        let constraint = view.heightAnchor.constraint(equalToConstant: target)
+        constraint.priority = UILayoutPriority(999)
+        constraint.identifier = "YePin.manualHeight"
+        manualHeight = constraint
+        constraint.isActive = true
     }
-    @objc private func resetHeight() {
-        stepper.value = 0
-        changeHeight()
-    }
-    @objc private func changeHeight() {
-        UserDefaults.standard.set(Int(stepper.value), forKey: heightKey)
-        height.constant = wantedHeight
+    @objc private func changeHeight(_ sender: UIControl) {
+        let requested: Int
+        if sender === presets {
+            guard KeyboardHeight.presets.indices.contains(presets.selectedSegmentIndex) else { return }
+            requested = KeyboardHeight.presets[presets.selectedSegmentIndex]
+        } else {
+            requested = Int(stepper.value)
+        }
+        sizing = KeyboardHeight(saved: requested)
+        UserDefaults.standard.set(sizing.value, forKey: heightKey)
+        applyHeight()
         view.setNeedsLayout()
     }
+
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        height.constant = wantedHeight
-        height.isActive = true
+        sizing = KeyboardHeight(saved: UserDefaults.standard.integer(forKey: heightKey))
+        applyHeight()
+        view.setNeedsLayout()
     }
+    override func viewSafeAreaInsetsDidChange() {
+        super.viewSafeAreaInsetsDidChange()
+        viewIfLoaded?.setNeedsLayout()
+    }
+
     private let feedback = UIImpactFeedbackGenerator(style: .light)
     private let touchSwitch = UISwitch()
     private let touchLabel = UILabel()
@@ -65,7 +94,6 @@ final class KeyboardViewController: UIInputViewController {
     private var expanded = false
     private var choices = [UIButton]()
     private var keys = [[UIButton]]()
-    private var height: NSLayoutConstraint!
     private var raw = ""
     private var mode = 0
     private var held = false
@@ -92,22 +120,16 @@ final class KeyboardViewController: UIInputViewController {
             surface.topAnchor.constraint(equalTo: view.topAnchor),
             surface.bottomAnchor.constraint(equalTo: view.bottomAnchor)
         ])
-        stepper.minimumValue = -12
-        stepper.maximumValue = 12
+        stepper.minimumValue = Double(KeyboardHeight.manualRange.lowerBound)
+        stepper.maximumValue = Double(KeyboardHeight.manualRange.upperBound)
         stepper.stepValue = 1
-        stepper.value = Double(UserDefaults.standard.integer(forKey: heightKey))
         stepper.accessibilityLabel = "竖屏高度微调"
-        stepper.addTarget(self, action: #selector(changeHeight), for: .valueChanged)
-        reset.setTitle("复原", for: .normal)
-        reset.accessibilityLabel = "复原键盘高度"
-        reset.addTarget(self, action: #selector(resetHeight), for: .touchUpInside)
-        reset.isHidden = true
-        stepper.isHidden = true
-        surface.addSubview(stepper)
-        surface.addSubview(reset)
-        height = view.heightAnchor.constraint(equalToConstant: wantedHeight)
-        height.priority = UILayoutPriority(999)
-        height.identifier = "YePin.inputHeight"
+        for control: UIControl in [presets, stepper] {
+            control.addTarget(self, action: #selector(changeHeight(_:)), for: .valueChanged)
+            control.isHidden = true
+            surface.addSubview(control)
+        }
+        dimensions.numberOfLines = 2
         dimensions.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
         dimensions.textColor = .secondaryLabel
         dimensions.textAlignment = .left
@@ -118,6 +140,7 @@ final class KeyboardViewController: UIInputViewController {
         firstBackground.isUserInteractionEnabled = false
         firstBackground.isHidden = true
         bar.addSubview(firstBackground)
+        bar.contentInsetAdjustmentBehavior = .never
         bar.showsHorizontalScrollIndicator = false
         bar.isDirectionalLockEnabled = true
         bar.alwaysBounceHorizontal = true
@@ -207,8 +230,7 @@ final class KeyboardViewController: UIInputViewController {
 
     override func viewWillLayoutSubviews() {
         super.viewWillLayoutSubviews()
-        let target = wantedHeight
-        if height != nil && height.constant != target { height.constant = target }
+        applyHeight()
     }
 
     override func viewDidLayoutSubviews() {
@@ -221,8 +243,7 @@ final class KeyboardViewController: UIInputViewController {
         func snap(_ p: CGFloat) -> CGFloat { (p * pixels).rounded() / pixels }
         let layout = KeyboardMetrics(height: h, compact: compact, rounded: rounded)
         let top = layout.header
-        let compactHeader = rounded && !compact
-        let center = compactHeader ? layout.highlight / 2 : top / 2
+        let center = layout.center
         let lift = top/2 - center
         more.frame = CGRect(x: w-45, y: 0, width: 45, height: top)
         more.imageEdgeInsets = UIEdgeInsets(top: -lift, left: 0, bottom: lift, right: 0)
@@ -230,16 +251,32 @@ final class KeyboardViewController: UIInputViewController {
                               withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .medium)), for: .normal)
         more.accessibilityLabel = expanded ? "收起候选" : "展开候选"
         divider.frame = CGRect(x: w-46, y: snap(max(0, center-layout.divider/2)), width: 1, height: layout.divider)
-        let controls = expanded && !compact
-        let footer: CGFloat = compact ? 68 : 96
+        // No height controls in landscape or on floating iPad keyboards.
+        let controls = expanded && phone && !compact && h >= 170 && w >= 300
+        let footer: CGFloat = controls ? 126 : 82
         stepper.isHidden = !controls
-        reset.isHidden = !controls
-        stepper.frame = CGRect(x: w-108, y: h-87, width: 94, height: 32)
-        reset.frame = CGRect(x: w-161, y: h-93, width: 49, height: 44)
-        stepper.accessibilityValue = "\(Int(wantedHeight)) 点"
+        presets.isHidden = !controls
         dimensions.isHidden = !expanded
-        dimensions.frame = CGRect(x: 14, y: h-footer, width: compact ? w-28 : w-178, height: compact ? 20 : 48)
-        dimensions.text = "实际 \(Int(w.rounded())) × \(Int(h.rounded())) · 目标 \(Int(wantedHeight)) pt"
+        if expanded {
+            let start = h - footer
+            if controls {
+                presets.frame = CGRect(x: 10, y: start+3, width: w-124, height: 32)
+                presets.selectedSegmentIndex = KeyboardHeight.presets.firstIndex(of: sizing.value)
+                    ?? UISegmentedControl.noSegment
+                stepper.frame = CGRect(x: w-104, y: start+3, width: 94, height: 32)
+                let current = sizing.value == 0 ? Int(h.rounded()) : sizing.value
+                if stepper.value != Double(current) { stepper.value = Double(current) }
+                stepper.accessibilityValue = "\(Int(stepper.value)) 点"
+            }
+            let area = view.safeAreaInsets
+            let root = view.bounds
+            let source = manualHeight.map { "请求 \(Int($0.constant))" } ?? "系统自动"
+            let rootSize = "\(Int(root.width.rounded())) × \(Int(root.height.rounded()))"
+            let content = "\(Int(w.rounded())) × \(Int(h.rounded()))"
+            let safe = "安全区 上 \(Int(area.top.rounded())) / 下 \(Int(area.bottom.rounded()))"
+            dimensions.frame = CGRect(x: 14, y: h-82, width: w-28, height: 35)
+            dimensions.text = "\(source)　根视图 \(rootSize)　内容 \(content) pt\n\(safe) pt"
+        }
         touchLabel.isHidden = !expanded
         touchSwitch.isHidden = !expanded
         touchLabel.frame = CGRect(x: 14, y: h-46, width: w-96, height: 44)
