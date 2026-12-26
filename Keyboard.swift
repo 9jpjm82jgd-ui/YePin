@@ -64,13 +64,21 @@ final class KeyboardViewController: UIInputViewController {
     }
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        // Install the height constraint after the host attaches the extension.
+        height.constant = wantedHeight
+        height.isActive = true
+        preferredContentSize = CGSize(width: view.bounds.width, height: wantedHeight)
+        view.invalidateIntrinsicContentSize()
         updateTouchLabel()
         if touchSwitch.isOn && hasFullAccess { feedback.prepare() }
         view.setNeedsLayout()
     }
 
     private let js = JSContext()!
-    private let pre = UILabel()
+    private let dimensions = UILabel()
+    private let firstBackground = UIView()
+    private var markedDocument: UUID?
+    private var markedPreview = ""
     private let bar = UIScrollView()
     private let more = UIButton(type: .system)
     private let divider = UIView()
@@ -96,10 +104,17 @@ final class KeyboardViewController: UIInputViewController {
         view.isMultipleTouchEnabled = true
         (view as? LeafInputView)?.requestedHeight = wantedHeight
         height = view.heightAnchor.constraint(equalToConstant: wantedHeight)
-        height.priority = UILayoutPriority(999)
-        height.isActive = true
-        pre.font = .systemFont(ofSize: 14)
-        pre.lineBreakMode = .byTruncatingHead
+        height.priority = .required
+        height.identifier = "YePin.inputHeight"
+        dimensions.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+        dimensions.textColor = .secondaryLabel
+        dimensions.textAlignment = .center
+        dimensions.isHidden = true
+        firstBackground.layer.cornerRadius = 9
+        firstBackground.layer.cornerCurve = .continuous
+        firstBackground.isUserInteractionEnabled = false
+        firstBackground.isHidden = true
+        bar.addSubview(firstBackground)
         bar.showsHorizontalScrollIndicator = false
         bar.isDirectionalLockEnabled = true
         bar.alwaysBounceHorizontal = true
@@ -123,7 +138,7 @@ final class KeyboardViewController: UIInputViewController {
         badge.isUserInteractionEnabled = false
         view.addSubview(divider)
         view.addSubview(more)
-        view.addSubview(pre)
+        view.addSubview(dimensions)
         view.addSubview(bar)
         ready = ["lex","engine"].allSatisfy { name in
             guard let url = Bundle.main.url(forResource: name, withExtension: "js"),
@@ -193,6 +208,7 @@ final class KeyboardViewController: UIInputViewController {
         if height != nil && height.constant != target {
             (view as? LeafInputView)?.requestedHeight = target
             height.constant = target
+            preferredContentSize = CGSize(width: view.bounds.width, height: target)
         }
     }
 
@@ -205,41 +221,49 @@ final class KeyboardViewController: UIInputViewController {
         let scale = min(1.08, w / 402)
         let pixels = max(1, traitCollection.displayScale)
         func snap(_ p: CGFloat) -> CGFloat { (p * pixels).rounded() / pixels }
-        // Preserve row rhythm even when the host caps the input view below its fitting size.
+        // Measured on a 402 pt portrait phone. Keep the candidate strip stationary.
         let shortage = max(0, wantedHeight - h)
-        let top = min(max(30, headerHeight - shortage / 3), h * 0.22)
-        let available = h - top - 0.5
-        let gap = min(compact ? 5 : 11, available * (compact ? 0.034 : 0.053))
-        let keyHeight = min(compact ? 35 : 43, (available - 3 * gap) / 4)
-        let step = keyHeight + gap
-        let line: CGFloat = raw.isEmpty ? 0 : min(14, top * 0.38)
-        let lift: CGFloat = raw.isEmpty && top < 40 && !compact ? max(0, (top-24)/2) : 0
-        pre.isHidden = raw.isEmpty
-        pre.frame = CGRect(x: 11, y: 1, width: w - 62, height: line)
-        pre.font = .systemFont(ofSize: min(13, max(10, line - 2)))
+        let top = min(max(27, headerHeight - shortage * 0.75), h * 0.22)
+        let available = h - top
+        let step = min(compact ? 40 : 54, available * 54 / 205)
+        let keyHeight = min(compact ? 35 : 43, available - 3 * step)
+        let centerY: CGFloat = compact || top > 40 ? top/2 : 11
+        let lift = top/2 - centerY
         more.frame = CGRect(x: w-45, y: -lift, width: 45, height: top)
         more.setImage(UIImage(systemName: expanded ? "chevron.up" : "chevron.down",
                               withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .medium)), for: .normal)
         more.accessibilityLabel = expanded ? "收起候选" : "展开候选"
-        divider.frame = CGRect(x: w-46, y: max(0, top * 0.18 - lift), width: 1, height: top * 0.64)
+        divider.frame = CGRect(x: w-46, y: 0, width: 1, height: min(34, top-3))
+        dimensions.isHidden = !expanded
+        dimensions.frame = CGRect(x: 0, y: h-66, width: w, height: 18)
+        dimensions.text = "键盘区域  " + String(Int(w.rounded())) + " × " + String(Int(h.rounded())) + " pt"
         touchLabel.isHidden = !expanded
         touchSwitch.isHidden = !expanded
         touchLabel.frame = CGRect(x: 14, y: h-46, width: w-96, height: 44)
         touchSwitch.frame = CGRect(x: w-66, y: h-40, width: 51, height: 31)
-        bar.frame = CGRect(x: 0, y: line, width: w-46, height: (expanded ? h-48 : top) - line)
+        bar.frame = CGRect(x: 0, y: 0, width: w-46, height: expanded ? h-68 : top)
         bar.alwaysBounceHorizontal = !expanded
         bar.alwaysBounceVertical = expanded
         bar.showsVerticalScrollIndicator = expanded
-        let cellH = expanded ? min(44, step) : top-line-2*lift
+        let cellH = expanded ? min(44, step) : top
+        firstBackground.isHidden = true
         var cx: CGFloat = 0
         var cy: CGFloat = 0
-        for b in choices {
-            b.titleLabel?.font = .systemFont(ofSize: min(19, cellH * 0.8))
+        for (index,b) in choices.enumerated() {
+            b.titleLabel?.font = .systemFont(ofSize: 19)
+            b.titleEdgeInsets = UIEdgeInsets(top: expanded ? 0 : -lift, left: 0, bottom: expanded ? 0 : lift, right: 0)
             let title = (b.currentTitle ?? "") as NSString
             let ink = title.size(withAttributes: [.font: b.titleLabel?.font ?? UIFont.systemFont(ofSize: 19)]).width
             let cw = min(bar.bounds.width, max(41 * scale, ink + 18 * scale))
             if expanded && cx + cw > bar.bounds.width && cx > 0 { cx = 0; cy += cellH }
             b.frame = CGRect(x: cx, y: cy, width: cw, height: cellH)
+            if index == 0 && !raw.isEmpty {
+                firstBackground.isHidden = false
+                firstBackground.backgroundColor = traitCollection.userInterfaceStyle == .dark
+                    ? UIColor.white.withAlphaComponent(0.16) : UIColor.white.withAlphaComponent(0.76)
+                firstBackground.frame = CGRect(x: cx+6.5, y: expanded ? 3 : 0,
+                    width: max(1, cw-13), height: expanded ? cellH-6 : max(22,top-6))
+            }
             cx += cw
         }
         bar.contentSize = CGSize(width: expanded ? bar.bounds.width : cx, height: cy + cellH)
@@ -304,7 +328,7 @@ final class KeyboardViewController: UIInputViewController {
                 b.setTitle(nil, for: .normal)
                 if k == "↵" && textDocumentProxy.returnKeyType == .send {
                     let activeSend = textDocumentProxy.hasText || !raw.isEmpty
-                    b.backgroundColor = activeSend ? .systemBlue : .systemFill
+                    b.backgroundColor = activeSend ? UIColor(red: 0.21, green: 0.47, blue: 0.97, alpha: 1) : UIColor.label.withAlphaComponent(0.14)
                     b.tintColor = activeSend ? .white : .tertiaryLabel
                 } else { b.tintColor = .label }
             } else {
@@ -322,8 +346,40 @@ final class KeyboardViewController: UIInputViewController {
         guard ready else { return nil }
         return js.objectForKeyedSubscript(name)?.call(withArguments:[raw])
     }
+    private func updateMarkedPreview() {
+        let proxy = textDocumentProxy
+        if raw.isEmpty {
+            if let id = markedDocument {
+                markedDocument = nil
+                markedPreview = ""
+                if id == proxy.documentIdentifier && (proxy.selectedText ?? "").isEmpty {
+                    proxy.setMarkedText("", selectedRange: NSRange(location: 0, length: 0))
+                    proxy.unmarkText()
+                }
+            }
+            return
+        }
+        let preview = call("display")?.toString() ?? raw.lowercased()
+        let id = proxy.documentIdentifier
+        guard markedDocument != id || markedPreview != preview else { return }
+        markedDocument = id
+        markedPreview = preview
+        proxy.setMarkedText(preview, selectedRange: NSRange(location: preview.utf16.count, length: 0))
+    }
+
+    private func accept(_ word: String) {
+        let proxy = textDocumentProxy
+        let id = markedDocument
+        markedDocument = nil
+        markedPreview = ""
+        guard id == nil || id == proxy.documentIdentifier else { raw = ""; return }
+        // insertText replaces an active marked range and also works in plain fields.
+        proxy.insertText(word)
+        if id != nil { proxy.unmarkText() }
+    }
+
     private func refresh() {
-        pre.text = ready ? call("display")?.toString() : "词库未加载 · "+raw
+        updateMarkedPreview()
         expanded = false
         choices.forEach { $0.removeFromSuperview() }
         choices.removeAll(keepingCapacity: true)
@@ -349,7 +405,7 @@ final class KeyboardViewController: UIInputViewController {
                 }
                 _ = self.js.objectForKeyedSubscript("recordPick")?.call(withArguments:[self.raw,word,n])
                 self.raw.removeFirst(n)
-                self.textDocumentProxy.insertText(word)
+                self.accept(word)
                 self.refresh()
             },for:.touchUpInside)
             bar.addSubview(b)
@@ -363,7 +419,7 @@ final class KeyboardViewController: UIInputViewController {
         let word = call("first")?.toString() ?? raw.lowercased()
         _ = js.objectForKeyedSubscript("recordPick")?.call(withArguments:[raw,word,raw.count])
         raw = ""
-        textDocumentProxy.insertText(word)
+        accept(word)
     }
     @discardableResult
     private func erase() -> Bool {
@@ -441,13 +497,24 @@ final class KeyboardViewController: UIInputViewController {
     }
     override func textDidChange(_ textInput: UITextInput?) {
         super.textDidChange(textInput)
-        if isViewLoaded { paint() }
+        if let id = markedDocument, id != textDocumentProxy.documentIdentifier {
+            markedDocument = nil
+            markedPreview = ""
+            raw = ""
+            _ = call("cancelLearning")
+            refresh()
+        } else if isViewLoaded { paint() }
     }
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         timer?.invalidate()
         timer = nil
         held = false
+        if let id = markedDocument, id == textDocumentProxy.documentIdentifier {
+            textDocumentProxy.unmarkText()
+        }
+        markedDocument = nil
+        markedPreview = ""
         _ = call("cancelLearning")
         raw = ""
         mode = 0
