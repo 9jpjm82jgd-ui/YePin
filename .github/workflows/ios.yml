@@ -12,14 +12,22 @@ on:
 permissions:
   contents: read
 jobs:
-  build:
+  verify:
     if: github.event_name != 'push' || !startsWith(github.event.head_commit.message, 'Publish YePin web ')
-    runs-on: macos-15
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Test keyboard layout geometry
+        run: |
+          if command -v swiftc >/dev/null; then
+            swiftc KeyboardMetrics.swift scripts/TestKeyboardMetrics.swift -o "$RUNNER_TEMP/test-metrics"
+            "$RUNNER_TEMP/test-metrics"
+          else
+            docker run --rm -v "$PWD:/code:ro" -w /code swift:6.1 bash -c 'swiftc KeyboardMetrics.swift scripts/TestKeyboardMetrics.swift -o /tmp/check && /tmp/check'
+          fi
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -30,6 +38,14 @@ jobs:
           node parity.cjs
           python3 build.py
           git diff --exit-code --stat -- Leaf.html
+  build:
+    if: github.event_name != 'push' || !startsWith(github.event.head_commit.message, 'Publish YePin web ')
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Build and verify arm64 app and keyboard extension
         run: bash scripts/ios.sh
       - uses: actions/upload-artifact@v4
@@ -38,8 +54,8 @@ jobs:
           path: out/
           if-no-files-found: error
   publish:
-    needs: build
-    if: github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && inputs.release) || (github.repository == '9jpjm82jgd-ui/YePin' && github.event_name == 'push' && github.event.before == 'af343f4906efd18316acb6bac216e3dc554949df' && startsWith(github.event.head_commit.message, 'Release YePin 1.0.14 Alpha')))
+    needs: [verify, build]
+    if: github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && inputs.release) || (github.repository == '9jpjm82jgd-ui/YePin' && github.event_name == 'push' && github.event.before == '60348e97e294331f88ee20667fcc99cff933eef9' && startsWith(github.event.head_commit.message, 'Release YePin 1.0.14 Alpha')))
     runs-on: ubuntu-latest
     permissions:
       contents: write
