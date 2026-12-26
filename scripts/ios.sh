@@ -20,8 +20,8 @@ cmp engine.js "$ext/engine.js"
 cmp lex.js "$ext/lex.js"
 for bin in "$app/Leaf" "$ext/LeafKeyboard"; do xcrun lipo "$bin" -verify_arch arm64; done
 ditto "$app" "$work/Payload/Leaf.app"
-ipa="$PWD/out/YePin-1.0.10-unsigned.ipa"
+ipa="$PWD/out/YePin-1.0.11-unsigned.ipa"
 rm -f "$ipa"
 (cd "$work" && /usr/bin/zip -qry "$ipa" Payload)
 unzip -tq "$ipa"
-(cd out && shasum -a 256 YePin-1.0.10-unsigned.ipa > SHA256SUMS.txt)
+(cd out && shasum -a 256 YePin-1.0.11-unsigned.ipa > SHA256SUMS.txt)

@@ -18,14 +18,14 @@ struct LeafApp: App {
                     Section("键盘设置") {
                         Text("点叶拼候选栏右侧的向下箭头，在底部开关按键震动。默认开启，按住退格只在按下时震动一次。")
                         Text("如需震动，请在设置 → 通用 → 键盘 → 键盘 → 叶拼中开启允许完全访问。此权限允许网络访问，叶拼仍在本机处理输入。")
-                        Label("长按或上滑笑脸选择系统表情符号，轻点切到系统选择的下一键盘。", systemImage: "face.smiling")
+                        Label("长按地球键，选择系统「表情符号」。", systemImage: "globe")
                     }
                     Section("组合输入") {
                         Text("绿色键是元音。点 ⇧ 组合一次，按住可连续组合，双击锁定。‹a› 等标记代表多个可能的韵母。横滑候选栏查看更多结果。")
                         Text("普通模式点 ，输入逗号。组合模式同一位置输入句号。长按退格可连续删除。")
                     }
                     Section("关于") {
-                        Text("1.0.10 Alpha · 使用雾凇拼音、清华大学开放中文词库等数据。")
+                        Text("1.0.11 Alpha · 使用雾凇拼音、清华大学开放中文词库等数据。")
                         Text((try? String(contentsOf: Bundle.main.url(forResource: "Notices", withExtension: "txt") ?? URL(fileURLWithPath: "/"), encoding: .utf8)) ?? "").font(.caption)
                     }
                 }.navigationTitle("叶拼")

@@ -2,6 +2,16 @@ import UIKit
 import JavaScriptCore
 
 final class KeyboardViewController: UIInputViewController {
+    // The enclosing system keyboard supplies the rounded top strip on recent iPhones.
+    private var headerHeight: CGFloat {
+        if traitCollection.verticalSizeClass == .compact { return 36 }
+        if #available(iOS 26.0, *), traitCollection.userInterfaceIdiom == .phone { return 36.5 }
+        return 53
+    }
+    private var wantedHeight: CGFloat {
+        if traitCollection.verticalSizeClass == .compact { return 190 }
+        return headerHeight + 205.5
+    }
     private let feedback = UIImpactFeedbackGenerator(style: .light)
     private let touchSwitch = UISwitch()
     private let touchLabel = UILabel()
@@ -53,8 +63,8 @@ final class KeyboardViewController: UIInputViewController {
         super.viewDidLoad()
         view.isMultipleTouchEnabled = true
         inputView?.allowsSelfSizing = true
-        height = view.heightAnchor.constraint(equalToConstant: 260)
-        height.priority = UILayoutPriority(999)
+        height = view.heightAnchor.constraint(equalToConstant: wantedHeight)
+        height.priority = .required
         height.isActive = true
         pre.font = .systemFont(ofSize: 14)
         pre.lineBreakMode = .byTruncatingHead
@@ -100,7 +110,9 @@ final class KeyboardViewController: UIInputViewController {
                                 : ["1234567890","@#$%&*-+=","！？；：（）/"]
         var rows = letters.map { $0.map { String($0) } }
         rows[2] = ["⇧"] + rows[2] + ["⌫"]
-        rows.append([page == 0 ? "123" : "abc","表情","空格","，","↵"])
+        var bottom = [page == 0 ? "123" : "abc","空格","，","↵"]
+        if needsInputModeSwitchKey { bottom.insert("地球", at: 1) }
+        rows.append(bottom)
 
         keys = rows.map { row in row.map { k in
             let b = UIButton(type: .system)
@@ -117,8 +129,8 @@ final class KeyboardViewController: UIInputViewController {
             }
             b.tintColor = .label
             if k == "空格" { b.addSubview(badge) }
-            if k == "表情" {
-                b.accessibilityHint = "轻点切换下一键盘，长按或上滑选择系统表情符号"
+            if k == "地球" {
+                b.accessibilityHint = "长按或上滑选择其他键盘"
                 b.addTarget(self, action: #selector(confirmBeforeSwitch), for: .touchDown)
                 b.addTarget(self, action: #selector(handleInputModeList(from:with:)), for: .allTouchEvents)
             } else {
@@ -145,8 +157,7 @@ final class KeyboardViewController: UIInputViewController {
 
     override func viewWillLayoutSubviews() {
         super.viewWillLayoutSubviews()
-        let compact = traitCollection.verticalSizeClass == .compact
-        let target: CGFloat = compact ? 190 : min(274, max(236, view.bounds.width * 260 / 402))
+        let target = wantedHeight
         if height != nil && height.constant != target { height.constant = target }
     }
 
@@ -157,18 +168,21 @@ final class KeyboardViewController: UIInputViewController {
         guard w > 0, h > 100, keys.count == 4 else { return }
         let compact = traitCollection.verticalSizeClass == .compact
         let scale = min(1.08, w / 402)
-        let step = h / 260 * 54
-        let gap = compact ? 5 : min(11, step * 0.2)
-        let top = h - 4 * step + gap - 1.5
-        let line = raw.isEmpty ? 0 : min(17, top * 0.33)
+        let top = min(headerHeight, h * 0.22)
+        let available = h - top - 0.5
+        let keyHeight = min(compact ? 35 : 43, (available - 12) / 4)
+        let gap = min(compact ? 6 : 11, (available - 4 * keyHeight) / 3)
+        let step = keyHeight + gap
+        let line: CGFloat = raw.isEmpty ? 0 : min(14, top * 0.38)
+        let lift: CGFloat = raw.isEmpty && top < 40 && !compact ? 5 : 0
         pre.isHidden = raw.isEmpty
         pre.frame = CGRect(x: 11, y: 1, width: w - 62, height: line)
         pre.font = .systemFont(ofSize: min(13, max(10, line - 2)))
-        more.frame = CGRect(x: w-45, y: 0, width: 45, height: top)
+        more.frame = CGRect(x: w-45, y: -lift, width: 45, height: top)
         more.setImage(UIImage(systemName: expanded ? "chevron.up" : "chevron.down",
-                              withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .medium)), for: .normal)
+                              withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .medium)), for: .normal)
         more.accessibilityLabel = expanded ? "收起候选" : "展开候选"
-        divider.frame = CGRect(x: w-46, y: top * 0.2, width: 1, height: top * 0.62)
+        divider.frame = CGRect(x: w-46, y: max(0, top * 0.18 - lift), width: 1, height: top * 0.64)
         touchLabel.isHidden = !expanded
         touchSwitch.isHidden = !expanded
         touchLabel.frame = CGRect(x: 14, y: h-46, width: w-96, height: 44)
@@ -177,12 +191,14 @@ final class KeyboardViewController: UIInputViewController {
         bar.alwaysBounceHorizontal = !expanded
         bar.alwaysBounceVertical = expanded
         bar.showsVerticalScrollIndicator = expanded
-        let cellH = expanded ? min(44, step) : top-line
+        let cellH = expanded ? min(44, step) : top-line-2*lift
         var cx: CGFloat = 0
         var cy: CGFloat = 0
         for b in choices {
-            b.titleLabel?.font = .systemFont(ofSize: min(19, cellH * 0.58))
-            let cw = min(bar.bounds.width, max(41 * scale, b.intrinsicContentSize.width + 19 * scale))
+            b.titleLabel?.font = .systemFont(ofSize: min(19, cellH * 0.73))
+            let title = (b.currentTitle ?? "") as NSString
+            let ink = title.size(withAttributes: [.font: b.titleLabel?.font ?? UIFont.systemFont(ofSize: 19)]).width
+            let cw = min(bar.bounds.width, max(41 * scale, ink + 18 * scale))
             if expanded && cx + cw > bar.bounds.width && cx > 0 { cx = 0; cy += cellH }
             b.frame = CGRect(x: cx, y: cy, width: cw, height: cellH)
             cx += cw
@@ -192,25 +208,28 @@ final class KeyboardViewController: UIInputViewController {
         let gutter = 6 * scale
         let pitch = (w - 2 * inset + gutter) / 10
         let cap = pitch - gutter
-        let bottom: [CGFloat] = [0, 49.33, 98.67, 263.33, 312.67, 402]
+        // Match the system space and return widths, moving the spare narrow key to the right.
+        let bottom: [CGFloat] = keys[3].count == 4
+            ? [0, 49.33, 246.67, 296, 402]
+            : [0, 49.33, 98.67, 246.67, 296, 402]
         for (r,row) in keys.enumerated() {
             for (j,b) in row.enumerated() {
                 b.isHidden = expanded
                 var x = inset + (CGFloat(j) + (r == 1 ? 0.5 : 0)) * pitch
                 var width = cap
                 if r == 2 {
-                    let side = pitch * 1.15 - gutter
+                    let side = pitch * 1.30 - gutter
                     if j == 0 || j == 8 {
                         width = side
                         x = j == 0 ? inset : w - inset - side
                     } else { x += 0.5 * pitch }
                 } else if r == 3 {
                     x = inset + bottom[j] / 402 * w
-                    width = j == 4 ? w - inset - x : (bottom[j+1]-bottom[j]) / 402 * w - gutter
+                    width = j == row.count - 1 ? w - inset - x : (bottom[j+1]-bottom[j]) / 402 * w - gutter
                 }
                 b.frame = CGRect(x: x, y: top + CGFloat(r)*step, width: width, height: step-gap)
-                b.layer.cornerRadius = min(8.5 * scale, b.bounds.height * 0.21)
-                b.titleLabel?.font = .systemFont(ofSize: r == 3 ? 18 : min(25, step * 0.58))
+                b.layer.cornerRadius = min(8 * scale, b.bounds.height * 0.215)
+                b.titleLabel?.font = .systemFont(ofSize: r == 3 ? 18 : min(24, step * 0.57))
                 if b.accessibilityIdentifier == "空格" {
                     badge.frame = CGRect(x: width-19, y: b.bounds.height-19, width: 17, height: 17)
                 }
@@ -220,10 +239,10 @@ final class KeyboardViewController: UIInputViewController {
 
     private func paint() {
         let dark = traitCollection.userInterfaceStyle == .dark
-        view.backgroundColor = dark ? UIColor(white:0.14,alpha:1) : UIColor(red:0.88,green:0.89,blue:0.91,alpha:1)
-        let icons = ["表情":"face.smiling", "⇧": mode == 2 ? "capslock.fill" : (combo ? "shift.fill" : "shift"),
+        view.backgroundColor = dark ? UIColor(white: 0.14, alpha: 1) : UIColor(red: 0.88, green: 0.885, blue: 0.9, alpha: 1)
+        let icons = ["地球":"globe", "⇧": mode == 2 ? "capslock.fill" : (combo ? "shift.fill" : "shift"),
                      "⌫":"delete.left", "↵": textDocumentProxy.returnKeyType == .send ? "arrow.up" : "return"]
-        let names = ["表情":"切换键盘，长按选择表情符号","⇧":"组合","⌫":"删除","↵":"回车"]
+        let names = ["地球":"切换键盘","⇧":"组合","⌫":"删除","↵":"回车"]
         for b in keys.flatMap({$0}) {
             guard let k = b.accessibilityIdentifier else { continue }
             let green = vowels.contains(k)
@@ -239,7 +258,7 @@ final class KeyboardViewController: UIInputViewController {
                 : (dark ? UIColor(white:0.31,alpha:1) : .white)
             b.setTitleColor(.label,for:.normal)
             if let icon = icons[k] {
-                let config = UIImage.SymbolConfiguration(pointSize: k == "表情" ? 19 : 18, weight: .regular)
+                let config = UIImage.SymbolConfiguration(pointSize: 15, weight: .regular)
                 b.setImage(UIImage(systemName: icon, withConfiguration: config), for: .normal)
                 b.setTitle(nil, for: .normal)
                 if k == "↵" && textDocumentProxy.returnKeyType == .send {
