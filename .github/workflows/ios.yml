@@ -12,7 +12,7 @@ permissions:
   contents: read
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
@@ -37,7 +37,7 @@ jobs:
           if-no-files-found: error
   publish:
     needs: build
-    if: github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && inputs.release) || (github.repository == '9jpjm82jgd-ui/YePin' && github.event_name == 'push' && github.event.before == '5d785b4fc70582556cd066ec7efd404f3d8397bd' && startsWith(github.event.head_commit.message, 'Release YePin 1.0.8 Alpha')))
+    if: github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && inputs.release) || (github.repository == '9jpjm82jgd-ui/YePin' && github.event_name == 'push' && github.event.before == '723b3f31ff35e70875fada969757ed22cb294f9a' && startsWith(github.event.head_commit.message, 'Release YePin 1.0.8 Alpha')))
     runs-on: ubuntu-latest
     permissions:
       contents: write
