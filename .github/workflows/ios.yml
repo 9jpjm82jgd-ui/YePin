@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       release:
-        description: Publish the 1.0.8 Alpha prerelease after a successful build
+        description: Publish the 1.0.9 Alpha prerelease after a successful build
         type: boolean
         default: false
 permissions:
@@ -34,12 +34,12 @@ jobs:
         run: bash scripts/ios.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: YePin-1.0.8-unsigned
+          name: YePin-1.0.9-unsigned
           path: out/
           if-no-files-found: error
   publish:
     needs: build
-    if: github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && inputs.release) || (github.repository == '9jpjm82jgd-ui/YePin' && github.event_name == 'push' && github.event.before == '07bf13bd5c63888693786791a61024c145571e46' && startsWith(github.event.head_commit.message, 'Release YePin 1.0.8 Alpha')))
+    if: github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && inputs.release) || (github.repository == '9jpjm82jgd-ui/YePin' && github.event_name == 'push' && github.event.before == '47b75325f06db0c01f919caa3384b98d857e5240' && startsWith(github.event.head_commit.message, 'Release YePin 1.0.9 Alpha')))
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -49,15 +49,15 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: YePin-1.0.8-unsigned
+          name: YePin-1.0.9-unsigned
           path: out
       - name: Publish prerelease
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           (cd out && sha256sum -c SHA256SUMS.txt)
-          if gh release view v1.0.8-alpha >/dev/null 2>&1; then
+          if gh release view v1.0.9-alpha >/dev/null 2>&1; then
             echo "Prerelease already published, leaving it unchanged."
             exit 0
           fi
-          gh release create v1.0.8-alpha --target "$GITHUB_SHA" --prerelease --title "叶拼 1.0.8 Alpha · 组合拼音试用版" --notes-file RELEASE.md out/*
+          gh release create v1.0.9-alpha --target "$GITHUB_SHA" --prerelease --title "叶拼 1.0.9 Alpha · 键盘布局与触感反馈" --notes-file RELEASE.md out/*

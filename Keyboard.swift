@@ -2,9 +2,39 @@ import UIKit
 import JavaScriptCore
 
 final class KeyboardViewController: UIInputViewController {
+    private let feedback = UIImpactFeedbackGenerator(style: .light)
+    private let touchSwitch = UISwitch()
+    private let touchLabel = UILabel()
+    private let preference = "leaf.keyHaptics.v1"
+
+    @objc private func tapFeedback() {
+        guard touchSwitch.isOn, hasFullAccess else { return }
+        feedback.impactOccurred(intensity: 0.65)
+        feedback.prepare()
+    }
+    @objc private func changeFeedback() {
+        UserDefaults.standard.set(touchSwitch.isOn, forKey: preference)
+        updateTouchLabel()
+        tapFeedback()
+    }
+    private func updateTouchLabel() {
+        touchLabel.text = touchSwitch.isOn && !hasFullAccess ? "按键震动 · 需允许完全访问" : "按键震动"
+    }
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        updateTouchLabel()
+        if touchSwitch.isOn && hasFullAccess { feedback.prepare() }
+        view.setNeedsLayout()
+    }
+
     private let js = JSContext()!
     private let pre = UILabel()
     private let bar = UIScrollView()
+    private let more = UIButton(type: .system)
+    private let divider = UIView()
+    private let badge = UILabel()
+    private var expanded = false
+    private var choices = [UIButton]()
     private var keys = [[UIButton]]()
     private var height: NSLayoutConstraint!
     private var raw = ""
@@ -22,14 +52,35 @@ final class KeyboardViewController: UIInputViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.isMultipleTouchEnabled = true
-        height = view.heightAnchor.constraint(equalToConstant: 288)
-        height.priority = .init(999)
+        inputView?.allowsSelfSizing = true
+        height = view.heightAnchor.constraint(equalToConstant: 260)
+        height.priority = UILayoutPriority(999)
         height.isActive = true
         pre.font = .systemFont(ofSize: 14)
         pre.lineBreakMode = .byTruncatingHead
         bar.showsHorizontalScrollIndicator = false
         bar.isDirectionalLockEnabled = true
         bar.alwaysBounceHorizontal = true
+        touchSwitch.isOn = UserDefaults.standard.object(forKey: preference) as? Bool ?? true
+        touchSwitch.accessibilityLabel = "按键震动"
+        touchSwitch.addTarget(self, action: #selector(changeFeedback), for: .valueChanged)
+        touchLabel.font = .systemFont(ofSize: 15)
+        touchLabel.adjustsFontSizeToFitWidth = true
+        touchLabel.textColor = .label
+        touchSwitch.isHidden = true
+        touchLabel.isHidden = true
+        view.addSubview(touchLabel)
+        view.addSubview(touchSwitch)
+        more.addTarget(self, action: #selector(tapFeedback), for: .touchDown)
+        more.addTarget(self, action: #selector(toggleChoices), for: .touchUpInside)
+        more.tintColor = .label
+        divider.backgroundColor = .separator
+        badge.font = .systemFont(ofSize: 13)
+        badge.text = "拼"
+        badge.textColor = .tertiaryLabel
+        badge.isUserInteractionEnabled = false
+        view.addSubview(divider)
+        view.addSubview(more)
         view.addSubview(pre)
         view.addSubview(bar)
         ready = ["lex","engine"].allSatisfy { name in
@@ -45,13 +96,12 @@ final class KeyboardViewController: UIInputViewController {
     }
     private func rebuild() {
         keys.flatMap { $0 }.forEach { $0.removeFromSuperview() }
-        let letters = [["qwrxymteuo","fshnglkia","czjdbpv"],
-                       ["1234567890","@#$%&*-+=","！？；：（）/"],
-                       ["😀😁😂🤣😊😅🥲😍🥰😎","👍👏🙏🤝💪🎉✨❤🔥","🌿🌟🌸😴😳🤔😭"]][page]
+        let letters = page == 0 ? ["qwrxymteuo","fshnglkia","czjdbpv"]
+                                : ["1234567890","@#$%&*-+=","！？；：（）/"]
         var rows = letters.map { $0.map { String($0) } }
         rows[2] = ["⇧"] + rows[2] + ["⌫"]
-        rows.append([page == 0 ? "123" : "abc","☺","空格","，","↵"])
-        if needsInputModeSwitchKey { rows[3].insert("🌐", at: 0) }
+        rows.append([page == 0 ? "123" : "abc","表情","空格","，","↵"])
+
         keys = rows.map { row in row.map { k in
             let b = UIButton(type: .system)
             b.accessibilityIdentifier = k
@@ -60,7 +110,12 @@ final class KeyboardViewController: UIInputViewController {
             b.titleLabel?.adjustsFontSizeToFitWidth = true
             b.titleLabel?.font = .systemFont(ofSize: k.count > 1 ? 17 : 25)
             b.isExclusiveTouch = false
-            if k == "🌐" {
+            b.addTarget(self, action: #selector(tapFeedback), for: .touchDown)
+            b.tintColor = .label
+            if k == "空格" { b.addSubview(badge) }
+            if k == "表情" {
+                b.accessibilityHint = "轻点切换下一键盘，长按或上滑选择系统表情符号"
+                b.addTarget(self, action: #selector(confirmBeforeSwitch), for: .touchDown)
                 b.addTarget(self, action: #selector(handleInputModeList(from:with:)), for: .allTouchEvents)
             } else {
                 b.addTarget(self, action: #selector(down(_:)), for: .touchDown)
@@ -70,38 +125,101 @@ final class KeyboardViewController: UIInputViewController {
             view.addSubview(b)
             return b
         }}
-        paint()
         refresh()
         view.setNeedsLayout()
     }
+    @objc private func confirmBeforeSwitch() {
+        if !raw.isEmpty { commit(); refresh() }
+    }
+
+    @objc private func toggleChoices() {
+        expanded.toggle()
+        updateTouchLabel()
+        bar.contentOffset = .zero
+        view.setNeedsLayout()
+    }
+
+    override func viewWillLayoutSubviews() {
+        super.viewWillLayoutSubviews()
+        let compact = traitCollection.verticalSizeClass == .compact
+        let target: CGFloat = compact ? 190 : min(274, max(236, view.bounds.width * 260 / 402))
+        if height != nil && height.constant != target { height.constant = target }
+    }
+
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         let w = view.bounds.width
-        guard w > 0, keys.count == 4 else { return }
+        let h = view.bounds.height
+        guard w > 0, h > 100, keys.count == 4 else { return }
         let compact = traitCollection.verticalSizeClass == .compact
-        height.constant = compact ? 216 : 288
-        let gap: CGFloat = compact ? 5 : 10
-        let pitch = w / 10
-        let rowH = max(25,(view.bounds.height - 64)/4)
-        pre.frame = CGRect(x: 12,y: 0,width: max(0,w-24),height: 20)
-        bar.frame = CGRect(x: 0,y: 20,width: w,height: 40)
+        let scale = min(1.08, w / 402)
+        let step = h / 260 * 54
+        let gap = compact ? 5 : min(11, step * 0.2)
+        let top = h - 4 * step + gap - 1.5
+        let line = raw.isEmpty ? 0 : min(17, top * 0.33)
+        pre.isHidden = raw.isEmpty
+        pre.frame = CGRect(x: 11, y: 1, width: w - 62, height: line)
+        pre.font = .systemFont(ofSize: min(13, max(10, line - 2)))
+        more.frame = CGRect(x: w-45, y: 0, width: 45, height: top)
+        more.setImage(UIImage(systemName: expanded ? "chevron.up" : "chevron.down",
+                              withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .medium)), for: .normal)
+        more.accessibilityLabel = expanded ? "收起候选" : "展开候选"
+        divider.frame = CGRect(x: w-46, y: top * 0.2, width: 1, height: top * 0.62)
+        touchLabel.isHidden = !expanded
+        touchSwitch.isHidden = !expanded
+        touchLabel.frame = CGRect(x: 14, y: h-46, width: w-96, height: 44)
+        touchSwitch.frame = CGRect(x: w-66, y: h-40, width: 51, height: 31)
+        bar.frame = CGRect(x: 0, y: line, width: w-46, height: (expanded ? h-48 : top) - line)
+        bar.alwaysBounceHorizontal = !expanded
+        bar.alwaysBounceVertical = expanded
+        bar.showsVerticalScrollIndicator = expanded
+        let cellH = expanded ? min(44, step) : top-line
+        var cx: CGFloat = 0
+        var cy: CGFloat = 0
+        for b in choices {
+            b.titleLabel?.font = .systemFont(ofSize: min(19, cellH * 0.58))
+            let cw = min(bar.bounds.width, max(41 * scale, b.intrinsicContentSize.width + 19 * scale))
+            if expanded && cx + cw > bar.bounds.width && cx > 0 { cx = 0; cy += cellH }
+            b.frame = CGRect(x: cx, y: cy, width: cw, height: cellH)
+            cx += cw
+        }
+        bar.contentSize = CGSize(width: expanded ? bar.bounds.width : cx, height: cy + cellH)
+        let inset = 6.67 * scale
+        let gutter = 6 * scale
+        let pitch = (w - 2 * inset + gutter) / 10
+        let cap = pitch - gutter
+        let bottom: [CGFloat] = [0, 49.33, 98.67, 263.33, 312.67, 402]
         for (r,row) in keys.enumerated() {
-            var x: CGFloat = r == 1 ? pitch/2 : 0
             for (j,b) in row.enumerated() {
-                var width = pitch
-                if r == 2 && (j == 0 || j == 8) { width *= 1.5 }
-                if r == 3 {
-                    let ratios: [CGFloat] = row.count == 6 ? [1.1,1.2,1.1,3.6,1.2,1.8] : [1.2,1.2,4.5,1.2,1.9]
-                    width *= ratios[j]
+                b.isHidden = expanded
+                var x = inset + (CGFloat(j) + (r == 1 ? 0.5 : 0)) * pitch
+                var width = cap
+                if r == 2 {
+                    let side = pitch * 1.15 - gutter
+                    if j == 0 || j == 8 {
+                        width = side
+                        x = j == 0 ? inset : w - inset - side
+                    } else { x += 0.5 * pitch }
+                } else if r == 3 {
+                    x = inset + bottom[j] / 402 * w
+                    width = j == 4 ? w - inset - x : (bottom[j+1]-bottom[j]) / 402 * w - gutter
                 }
-                b.frame = CGRect(x: x+3, y: 62+CGFloat(r)*rowH, width: max(1,width-6), height: rowH-gap)
-                x += width
+                b.frame = CGRect(x: x, y: top + CGFloat(r)*step, width: width, height: step-gap)
+                b.layer.cornerRadius = min(8.5 * scale, b.bounds.height * 0.21)
+                b.titleLabel?.font = .systemFont(ofSize: r == 3 ? 18 : min(25, step * 0.58))
+                if b.accessibilityIdentifier == "空格" {
+                    badge.frame = CGRect(x: width-19, y: b.bounds.height-19, width: 17, height: 17)
+                }
             }
         }
     }
+
     private func paint() {
         let dark = traitCollection.userInterfaceStyle == .dark
         view.backgroundColor = dark ? UIColor(white:0.14,alpha:1) : UIColor(red:0.88,green:0.89,blue:0.91,alpha:1)
+        let icons = ["表情":"face.smiling", "⇧": mode == 2 ? "capslock.fill" : (combo ? "shift.fill" : "shift"),
+                     "⌫":"delete.left", "↵": textDocumentProxy.returnKeyType == .send ? "arrow.up" : "return"]
+        let names = ["表情":"切换键盘，长按选择表情符号","⇧":"组合","⌫":"删除","↵":"回车"]
         for b in keys.flatMap({$0}) {
             guard let k = b.accessibilityIdentifier else { continue }
             let green = vowels.contains(k)
@@ -116,8 +234,19 @@ final class KeyboardViewController: UIInputViewController {
                 ? (dark ? UIColor(red:0.19,green:0.34,blue:0.26,alpha:1) : UIColor(red:0.83,green:0.93,blue:0.85,alpha:1))
                 : (dark ? UIColor(white:0.31,alpha:1) : .white)
             b.setTitleColor(.label,for:.normal)
-            b.setTitle(label,for:.normal)
-            b.accessibilityLabel = k == "⇧" ? "组合" : label
+            if let icon = icons[k] {
+                let config = UIImage.SymbolConfiguration(pointSize: k == "表情" ? 19 : 18, weight: .regular)
+                b.setImage(UIImage(systemName: icon, withConfiguration: config), for: .normal)
+                b.setTitle(nil, for: .normal)
+                if k == "↵" && textDocumentProxy.returnKeyType == .send {
+                    let activeSend = textDocumentProxy.hasText || !raw.isEmpty
+                    b.backgroundColor = activeSend ? .systemBlue : .systemFill
+                    b.tintColor = activeSend ? .white : .tertiaryLabel
+                } else { b.tintColor = .label }
+            } else {
+                b.setTitle(k == "空格" ? "" : label, for: .normal)
+            }
+            b.accessibilityLabel = names[k] ?? label
         }
     }
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
@@ -130,20 +259,22 @@ final class KeyboardViewController: UIInputViewController {
     }
     private func refresh() {
         pre.text = ready ? call("display")?.toString() : "词库未加载 · "+raw
-        bar.subviews.forEach { $0.removeFromSuperview() }
+        expanded = false
+        choices.forEach { $0.removeFromSuperview() }
+        choices.removeAll(keepingCapacity: true)
+        paint()
         var list = call("candidates")?.toArray() as? [[Any]] ?? []
         if list.isEmpty && !raw.isEmpty { list = [[raw.lowercased(),raw.count]] }
-        var x: CGFloat = 0
         for entry in list {
             guard let word = entry.first as? String, let n = entry.last as? Int else { continue }
             let b = UIButton(type:.system)
             b.setTitle(word,for:.normal)
             b.setTitleColor(n == -1 ? .systemGreen : .label,for:.normal)
             b.titleLabel?.font = .systemFont(ofSize:20)
-            b.sizeToFit()
-            b.frame = CGRect(x:x,y:0,width:b.bounds.width+19,height:40)
+            b.titleLabel?.adjustsFontSizeToFitWidth = true
             b.addAction(UIAction { [weak self] _ in
                 guard let self, n <= self.raw.count else { return }
+                self.tapFeedback()
                 if n == -1 {
                     if let json = self.call("persistAction")?.toString() {
                         UserDefaults.standard.set(json,forKey:"leaf.manual.v1")
@@ -157,9 +288,9 @@ final class KeyboardViewController: UIInputViewController {
                 self.refresh()
             },for:.touchUpInside)
             bar.addSubview(b)
-            x += b.bounds.width
+            choices.append(b)
         }
-        bar.contentSize = CGSize(width:x,height:40)
+        view.setNeedsLayout()
         bar.contentOffset = .zero
     }
     private func commit() {
@@ -187,8 +318,8 @@ final class KeyboardViewController: UIInputViewController {
             t.fireDate = Date(timeIntervalSinceNow:0.42)
             RunLoop.main.add(t,forMode:.common)
             timer = t
-        case "123","abc","☺":
-            page = k == "123" ? 1 : k == "abc" ? 0 : 2
+        case "123","abc":
+            page = k == "123" ? 1 : 0
             mode = 0
             rebuild()
             return
@@ -204,7 +335,7 @@ final class KeyboardViewController: UIInputViewController {
                 raw += combo && (groups[k] != nil || vowels.contains(k)) ? k.uppercased() : k
             } else { commit(); textDocumentProxy.insertText(k) }
         }
-        if mode == 1 { mode = 0; paint() }
+        if mode == 1 { mode = 0 }
         refresh()
     }
     @objc private func up(_ b: UIButton) {
@@ -218,6 +349,10 @@ final class KeyboardViewController: UIInputViewController {
     @objc private func cancel(_ b: UIButton) {
         if b.accessibilityIdentifier == "⇧" { held = false; paint() }
         if b.accessibilityIdentifier == "⌫" { timer?.invalidate(); timer = nil }
+    }
+    override func textDidChange(_ textInput: UITextInput?) {
+        super.textDidChange(textInput)
+        if isViewLoaded { paint() }
     }
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
