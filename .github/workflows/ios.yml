@@ -2,6 +2,7 @@ name: YePin iOS
 on:
   push:
     branches: [main]
+    paths-ignore: [".github/workflows/web.yml", "WEB-RELEASE.md"]
   workflow_dispatch:
     inputs:
       release:
@@ -12,6 +13,7 @@ permissions:
   contents: read
 jobs:
   build:
+    if: github.event_name != 'push' || !startsWith(github.event.head_commit.message, 'Publish YePin web ')
     runs-on: macos-15-intel
     timeout-minutes: 25
     steps:

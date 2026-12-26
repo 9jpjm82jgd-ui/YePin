@@ -1,0 +1,49 @@
+name: YePin Offline Web
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/web.yml, WEB-RELEASE.md]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: |
+          node test.cjs
+          node parity.cjs
+          python3 build.py
+          git diff --exit-code --stat -- Leaf.html
+          cp Leaf.html YePin-1.0.8.html
+          sha256sum YePin-1.0.8.html > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: YePin-web
+          path: |
+            YePin-1.0.8.html
+            SHA256SUMS.txt
+            WEB-RELEASE.md
+  publish:
+    needs: verify
+    if: github.repository == '9jpjm82jgd-ui/YePin' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'Publish YePin web 1.0.8 Alpha'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: YePin-web
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          sha256sum -c SHA256SUMS.txt
+          gh release create v1.0.8-alpha-web --target "$GITHUB_SHA" --prerelease --title "叶拼 1.0.8 Alpha · 离线网页试用版" --notes-file WEB-RELEASE.md YePin-1.0.8.html SHA256SUMS.txt
