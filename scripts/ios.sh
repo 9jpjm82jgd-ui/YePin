@@ -18,7 +18,7 @@ plutil -lint "$app/Info.plist" "$ext/Info.plist"
 test "$(plutil -extract NSExtension.NSExtensionPointIdentifier raw "$ext/Info.plist")" = com.apple.keyboard-service
 cmp engine.js "$ext/engine.js"
 cmp lex.js "$ext/lex.js"
-for bin in "$app/Leaf" "$ext/LeafKeyboard"; do xcrun lipo -verify_arch arm64 "$bin"; done
+for bin in "$app/Leaf" "$ext/LeafKeyboard"; do xcrun lipo "$bin" -verify_arch arm64; done
 ditto "$app" "$work/Payload/Leaf.app"
 ipa="$PWD/out/YePin-1.0.8-unsigned.ipa"
 rm -f "$ipa"
