@@ -1,48 +1,32 @@
 import UIKit
 import JavaScriptCore
 
-private final class LeafInputView: UIInputView {
-    var requestedHeight: CGFloat = 238 {
-        didSet {
-            guard oldValue != requestedHeight else { return }
-            invalidateIntrinsicContentSize()
-            setNeedsLayout()
-        }
-    }
-    override var intrinsicContentSize: CGSize {
-        CGSize(width: UIView.noIntrinsicMetric, height: requestedHeight)
-    }
-    override func systemLayoutSizeFitting(_ targetSize: CGSize) -> CGSize {
-        let size = super.systemLayoutSizeFitting(targetSize)
-        return CGSize(width: size.width, height: requestedHeight)
-    }
-    override func systemLayoutSizeFitting(_ targetSize: CGSize,
-        withHorizontalFittingPriority horizontal: UILayoutPriority,
-        verticalFittingPriority vertical: UILayoutPriority) -> CGSize {
-        let size = super.systemLayoutSizeFitting(targetSize, withHorizontalFittingPriority: horizontal,
-                                                verticalFittingPriority: vertical)
-        return CGSize(width: size.width, height: requestedHeight)
-    }
-}
-
 final class KeyboardViewController: UIInputViewController {
-    override func loadView() {
-        let surface = LeafInputView(frame: .zero, inputViewStyle: .default)
-        surface.allowsSelfSizing = true
-        surface.backgroundColor = .clear
-        surface.isOpaque = false
-        self.inputView = surface
-    }
-
-    // The enclosing system keyboard supplies the rounded top strip on recent iPhones.
-    private var headerHeight: CGFloat {
-        if traitCollection.verticalSizeClass == .compact { return 36 }
-        if #available(iOS 26.0, *), traitCollection.userInterfaceIdiom == .phone { return 36 }
-        return 53
+    private let surface = UIView()
+    private let stepper = UIStepper()
+    private let reset = UIButton(type: .system)
+    private let heightKey = "leaf.portraitHeightOffset.v1"
+    private var compact: Bool { traitCollection.verticalSizeClass == .compact }
+    private var rounded: Bool {
+        if #available(iOS 26.0, *) { return traitCollection.userInterfaceIdiom == .phone }
+        return false
     }
     private var wantedHeight: CGFloat {
-        if traitCollection.verticalSizeClass == .compact { return 190 }
-        return headerHeight + 202
+        KeyboardMetrics.request(compact: compact, rounded: rounded, adjustment: Int(stepper.value))
+    }
+    @objc private func resetHeight() {
+        stepper.value = 0
+        changeHeight()
+    }
+    @objc private func changeHeight() {
+        UserDefaults.standard.set(Int(stepper.value), forKey: heightKey)
+        height.constant = wantedHeight
+        view.setNeedsLayout()
+    }
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        height.constant = wantedHeight
+        height.isActive = true
     }
     private let feedback = UIImpactFeedbackGenerator(style: .light)
     private let touchSwitch = UISwitch()
@@ -64,11 +48,6 @@ final class KeyboardViewController: UIInputViewController {
     }
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        // Install the height constraint after the host attaches the extension.
-        height.constant = wantedHeight
-        height.isActive = true
-        preferredContentSize = CGSize(width: view.bounds.width, height: wantedHeight)
-        view.invalidateIntrinsicContentSize()
         updateTouchLabel()
         if touchSwitch.isOn && hasFullAccess { feedback.prepare() }
         view.setNeedsLayout()
@@ -102,13 +81,37 @@ final class KeyboardViewController: UIInputViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.isMultipleTouchEnabled = true
-        (view as? LeafInputView)?.requestedHeight = wantedHeight
+        // Keep UIKit's input view and let Auto Layout measure a real pinned content view.
+        view.backgroundColor = .clear
+        surface.isMultipleTouchEnabled = true
+        surface.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(surface)
+        NSLayoutConstraint.activate([
+            surface.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            surface.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            surface.topAnchor.constraint(equalTo: view.topAnchor),
+            surface.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+        ])
+        stepper.minimumValue = -12
+        stepper.maximumValue = 12
+        stepper.stepValue = 1
+        stepper.value = Double(UserDefaults.standard.integer(forKey: heightKey))
+        stepper.accessibilityLabel = "竖屏高度微调"
+        stepper.addTarget(self, action: #selector(changeHeight), for: .valueChanged)
+        reset.setTitle("复原", for: .normal)
+        reset.accessibilityLabel = "复原键盘高度"
+        reset.addTarget(self, action: #selector(resetHeight), for: .touchUpInside)
+        reset.isHidden = true
+        stepper.isHidden = true
+        surface.addSubview(stepper)
+        surface.addSubview(reset)
         height = view.heightAnchor.constraint(equalToConstant: wantedHeight)
-        height.priority = .required
+        height.priority = UILayoutPriority(999)
         height.identifier = "YePin.inputHeight"
         dimensions.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
         dimensions.textColor = .secondaryLabel
-        dimensions.textAlignment = .center
+        dimensions.textAlignment = .left
+        dimensions.adjustsFontSizeToFitWidth = true
         dimensions.isHidden = true
         firstBackground.layer.cornerRadius = 9
         firstBackground.layer.cornerCurve = .continuous
@@ -126,8 +129,8 @@ final class KeyboardViewController: UIInputViewController {
         touchLabel.textColor = .label
         touchSwitch.isHidden = true
         touchLabel.isHidden = true
-        view.addSubview(touchLabel)
-        view.addSubview(touchSwitch)
+        surface.addSubview(touchLabel)
+        surface.addSubview(touchSwitch)
         more.addTarget(self, action: #selector(tapFeedback), for: .touchDown)
         more.addTarget(self, action: #selector(toggleChoices), for: .touchUpInside)
         more.tintColor = .label
@@ -136,10 +139,10 @@ final class KeyboardViewController: UIInputViewController {
         badge.text = "拼"
         badge.textColor = .tertiaryLabel
         badge.isUserInteractionEnabled = false
-        view.addSubview(divider)
-        view.addSubview(more)
-        view.addSubview(dimensions)
-        view.addSubview(bar)
+        surface.addSubview(divider)
+        surface.addSubview(more)
+        surface.addSubview(dimensions)
+        surface.addSubview(bar)
         ready = ["lex","engine"].allSatisfy { name in
             guard let url = Bundle.main.url(forResource: name, withExtension: "js"),
                   let code = try? String(contentsOf: url, encoding: .utf8) else { return false }
@@ -185,7 +188,7 @@ final class KeyboardViewController: UIInputViewController {
                 b.addTarget(self, action: #selector(up(_:)), for: [.touchUpInside,.touchUpOutside])
                 b.addTarget(self, action: #selector(cancel(_:)), for: .touchCancel)
             }
-            view.addSubview(b)
+            surface.addSubview(b)
             return b
         }}
         refresh()
@@ -205,47 +208,47 @@ final class KeyboardViewController: UIInputViewController {
     override func viewWillLayoutSubviews() {
         super.viewWillLayoutSubviews()
         let target = wantedHeight
-        if height != nil && height.constant != target {
-            (view as? LeafInputView)?.requestedHeight = target
-            height.constant = target
-            preferredContentSize = CGSize(width: view.bounds.width, height: target)
-        }
+        if height != nil && height.constant != target { height.constant = target }
     }
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        let w = view.bounds.width
-        let h = view.bounds.height
+        let w = surface.bounds.width
+        let h = surface.bounds.height
         guard w > 0, h > 100, keys.count == 4 else { return }
-        let compact = traitCollection.verticalSizeClass == .compact
         let scale = min(1.08, w / 402)
         let pixels = max(1, traitCollection.displayScale)
         func snap(_ p: CGFloat) -> CGFloat { (p * pixels).rounded() / pixels }
-        // Measured on a 402 pt portrait phone. Keep the candidate strip stationary.
-        let shortage = max(0, wantedHeight - h)
-        let top = min(max(27, headerHeight - shortage * 0.75), h * 0.22)
-        let available = h - top
-        let step = min(compact ? 40 : 54, available * 54 / 205)
-        let keyHeight = min(compact ? 35 : 43, available - 3 * step)
-        let centerY: CGFloat = compact || top > 40 ? top/2 : 11
-        let lift = top/2 - centerY
-        more.frame = CGRect(x: w-45, y: -lift, width: 45, height: top)
+        let layout = KeyboardMetrics(height: h, compact: compact, rounded: rounded)
+        let top = layout.header
+        let compactHeader = rounded && !compact
+        let center = compactHeader ? layout.highlight / 2 : top / 2
+        let lift = top/2 - center
+        more.frame = CGRect(x: w-45, y: 0, width: 45, height: top)
+        more.imageEdgeInsets = UIEdgeInsets(top: -lift, left: 0, bottom: lift, right: 0)
         more.setImage(UIImage(systemName: expanded ? "chevron.up" : "chevron.down",
                               withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .medium)), for: .normal)
         more.accessibilityLabel = expanded ? "收起候选" : "展开候选"
-        divider.frame = CGRect(x: w-46, y: 0, width: 1, height: min(34, top-3))
+        divider.frame = CGRect(x: w-46, y: snap(max(0, center-layout.divider/2)), width: 1, height: layout.divider)
+        let controls = expanded && !compact
+        let footer: CGFloat = compact ? 68 : 96
+        stepper.isHidden = !controls
+        reset.isHidden = !controls
+        stepper.frame = CGRect(x: w-108, y: h-87, width: 94, height: 32)
+        reset.frame = CGRect(x: w-161, y: h-93, width: 49, height: 44)
+        stepper.accessibilityValue = "\(Int(wantedHeight)) 点"
         dimensions.isHidden = !expanded
-        dimensions.frame = CGRect(x: 0, y: h-66, width: w, height: 18)
-        dimensions.text = "键盘区域  " + String(Int(w.rounded())) + " × " + String(Int(h.rounded())) + " pt"
+        dimensions.frame = CGRect(x: 14, y: h-footer, width: compact ? w-28 : w-178, height: compact ? 20 : 48)
+        dimensions.text = "实际 \(Int(w.rounded())) × \(Int(h.rounded())) · 目标 \(Int(wantedHeight)) pt"
         touchLabel.isHidden = !expanded
         touchSwitch.isHidden = !expanded
         touchLabel.frame = CGRect(x: 14, y: h-46, width: w-96, height: 44)
         touchSwitch.frame = CGRect(x: w-66, y: h-40, width: 51, height: 31)
-        bar.frame = CGRect(x: 0, y: 0, width: w-46, height: expanded ? h-68 : top)
+        bar.frame = CGRect(x: 0, y: 0, width: w-46, height: expanded ? max(1,h-footer) : top)
         bar.alwaysBounceHorizontal = !expanded
         bar.alwaysBounceVertical = expanded
         bar.showsVerticalScrollIndicator = expanded
-        let cellH = expanded ? min(44, step) : top
+        let cellH = expanded ? min(44, layout.pitch) : top
         firstBackground.isHidden = true
         var cx: CGFloat = 0
         var cy: CGFloat = 0
@@ -261,8 +264,8 @@ final class KeyboardViewController: UIInputViewController {
                 firstBackground.isHidden = false
                 firstBackground.backgroundColor = traitCollection.userInterfaceStyle == .dark
                     ? UIColor.white.withAlphaComponent(0.16) : UIColor.white.withAlphaComponent(0.76)
-                firstBackground.frame = CGRect(x: cx+6.5, y: expanded ? 3 : 0,
-                    width: max(1, cw-13), height: expanded ? cellH-6 : max(22,top-6))
+                firstBackground.frame = CGRect(x: cx+6, y: expanded ? 3 : snap(center - layout.highlight/2),
+                    width: max(1, cw-12), height: expanded ? cellH-6 : layout.highlight)
             }
             cx += cw
         }
@@ -290,11 +293,10 @@ final class KeyboardViewController: UIInputViewController {
                     x = inset + bottom[j] / 402 * w
                     width = j == row.count - 1 ? w - inset - x : (bottom[j+1]-bottom[j]) / 402 * w - gutter
                 }
-                let y = top + CGFloat(r)*step
-                b.frame = CGRect(x: snap(x), y: snap(y), width: snap(x+width)-snap(x),
-                                 height: snap(y+keyHeight)-snap(y))
+                let rowFrame = layout.row(r, scale: pixels)
+                b.frame = CGRect(x: snap(x), y: rowFrame.y, width: snap(x+width)-snap(x), height: rowFrame.height)
                 b.layer.cornerRadius = min(8 * scale, b.bounds.height * 0.215)
-                b.titleLabel?.font = .systemFont(ofSize: r == 3 ? 18 : min(24, step * 0.57))
+                b.titleLabel?.font = .systemFont(ofSize: r == 3 ? 18 : min(24, layout.pitch * 0.57))
                 if b.accessibilityIdentifier == "空格" {
                     badge.frame = CGRect(x: width-19, y: b.bounds.height-19, width: 17, height: 17)
                 }
