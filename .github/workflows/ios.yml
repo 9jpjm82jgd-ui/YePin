@@ -12,7 +12,7 @@ permissions:
   contents: read
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-latest
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
@@ -37,7 +37,7 @@ jobs:
           if-no-files-found: error
   publish:
     needs: build
-    if: github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && inputs.release) || (github.repository == '9jpjm82jgd-ui/YePin' && github.event_name == 'push' && github.event.before == 'e678fe1a9704dcee582e748cbeeece7cf9c07be7' && startsWith(github.event.head_commit.message, 'Release YePin 1.0.8 Alpha')))
+    if: github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && inputs.release) || (github.repository == '9jpjm82jgd-ui/YePin' && github.event_name == 'push' && github.event.before == '5d785b4fc70582556cd066ec7efd404f3d8397bd' && startsWith(github.event.head_commit.message, 'Release YePin 1.0.8 Alpha')))
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -54,4 +54,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           (cd out && sha256sum -c SHA256SUMS.txt)
+          if gh release view v1.0.8-alpha >/dev/null 2>&1; then
+            echo "Prerelease already published, leaving it unchanged."
+            exit 0
+          fi
           gh release create v1.0.8-alpha --target "$GITHUB_SHA" --prerelease --title "叶拼 1.0.8 Alpha · 组合拼音试用版" --notes-file RELEASE.md out/*
