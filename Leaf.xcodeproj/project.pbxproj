@@ -1,0 +1,293 @@
+// !$*UTF8*$!
+{
+archiveVersion = 1;
+classes = {
+};
+objectVersion = 56;
+objects = {
+000000000000000000000033 = {
+isa = XCBuildConfiguration;
+name = Debug;
+buildSettings = {
+SDKROOT = iphoneos;
+SWIFT_VERSION = "5.0";
+IPHONEOS_DEPLOYMENT_TARGET = "16.0";
+CLANG_ENABLE_MODULES = YES;
+CLANG_ENABLE_OBJC_ARC = YES;
+TARGETED_DEVICE_FAMILY = 1;
+CODE_SIGN_STYLE = Automatic;
+SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+};
+};
+000000000000000000000034 = {
+isa = XCBuildConfiguration;
+name = Release;
+buildSettings = {
+SDKROOT = iphoneos;
+SWIFT_VERSION = "5.0";
+IPHONEOS_DEPLOYMENT_TARGET = "16.0";
+CLANG_ENABLE_MODULES = YES;
+CLANG_ENABLE_OBJC_ARC = YES;
+TARGETED_DEVICE_FAMILY = 1;
+CODE_SIGN_STYLE = Automatic;
+SWIFT_OPTIMIZATION_LEVEL = "-O";
+};
+};
+000000000000000000000032 = {
+isa = XCConfigurationList;
+buildConfigurations = (000000000000000000000033,000000000000000000000034,);
+defaultConfigurationIsVisible = 0;
+defaultConfigurationName = Release;
+};
+00000000000000000000000A = {
+isa = PBXFileReference;
+lastKnownFileType = "sourcecode.swift";
+path = "App.swift";
+sourceTree = "<group>";
+};
+00000000000000000000000B = {
+isa = PBXFileReference;
+lastKnownFileType = "sourcecode.swift";
+path = "Keyboard.swift";
+sourceTree = "<group>";
+};
+00000000000000000000000C = {
+isa = PBXFileReference;
+lastKnownFileType = "sourcecode.javascript";
+path = "engine.js";
+sourceTree = "<group>";
+};
+00000000000000000000000D = {
+isa = PBXFileReference;
+lastKnownFileType = "sourcecode.javascript";
+path = "lex.js";
+sourceTree = "<group>";
+};
+00000000000000000000000E = {
+isa = PBXFileReference;
+lastKnownFileType = "text.plist.xml";
+path = "App.plist";
+sourceTree = "<group>";
+};
+00000000000000000000000F = {
+isa = PBXFileReference;
+lastKnownFileType = "text.plist.xml";
+path = "Keyboard.plist";
+sourceTree = "<group>";
+};
+000000000000000000000010 = {
+isa = PBXFileReference;
+lastKnownFileType = text;
+path = "Notices.txt";
+sourceTree = "<group>";
+};
+000000000000000000000014 = {
+isa = PBXFileReference;
+explicitFileType = "wrapper.application";
+includeInIndex = 0;
+path = "Leaf.app";
+sourceTree = "BUILT_PRODUCTS_DIR";
+};
+000000000000000000000015 = {
+isa = PBXFileReference;
+explicitFileType = "wrapper.app-extension";
+includeInIndex = 0;
+path = "LeafKeyboard.appex";
+sourceTree = "BUILT_PRODUCTS_DIR";
+};
+000000000000000000000004 = {
+isa = PBXGroup;
+children = (000000000000000000000014,000000000000000000000015,);
+name = Products;
+sourceTree = "<group>";
+};
+000000000000000000000003 = {
+isa = PBXGroup;
+children = (00000000000000000000000A,00000000000000000000000B,00000000000000000000000C,00000000000000000000000D,00000000000000000000000E,00000000000000000000000F,000000000000000000000010,000000000000000000000004,);
+sourceTree = "<group>";
+};
+000000000000000000000005 = {
+isa = PBXContainerItemProxy;
+containerPortal = 000000000000000000000001;
+proxyType = 1;
+remoteGlobalIDString = 00000000000000000000001F;
+remoteInfo = LeafKeyboard;
+};
+000000000000000000000006 = {
+isa = PBXTargetDependency;
+target = 00000000000000000000001F;
+targetProxy = 000000000000000000000005;
+};
+000000000000000000000007 = {
+isa = PBXBuildFile;
+fileRef = 000000000000000000000015;
+settings = {
+ATTRIBUTES = (RemoveHeadersOnCopy,);
+};
+};
+000000000000000000000008 = {
+isa = PBXCopyFilesBuildPhase;
+buildActionMask = 2147483647;
+runOnlyForDeploymentPostprocessing = 0;
+files = (000000000000000000000007,);
+dstPath = "";
+dstSubfolderSpec = 13;
+name = "Embed App Extensions";
+};
+00000000000000000000006E = {
+isa = PBXBuildFile;
+fileRef = 00000000000000000000000A;
+};
+000000000000000000000028 = {
+isa = PBXSourcesBuildPhase;
+buildActionMask = 2147483647;
+runOnlyForDeploymentPostprocessing = 0;
+files = (00000000000000000000006E,);
+};
+000000000000000000000029 = {
+isa = PBXFrameworksBuildPhase;
+buildActionMask = 2147483647;
+runOnlyForDeploymentPostprocessing = 0;
+files = ();
+};
+000000000000000000000074 = {
+isa = PBXBuildFile;
+fileRef = 000000000000000000000010;
+};
+00000000000000000000002A = {
+isa = PBXResourcesBuildPhase;
+buildActionMask = 2147483647;
+runOnlyForDeploymentPostprocessing = 0;
+files = (000000000000000000000074,);
+};
+00000000000000000000003D = {
+isa = XCBuildConfiguration;
+name = Debug;
+buildSettings = {
+INFOPLIST_FILE = "App.plist";
+PRODUCT_NAME = Leaf;
+PRODUCT_BUNDLE_IDENTIFIER = "com.example.YePin";
+LD_RUNPATH_SEARCH_PATHS = ("$(inherited)","@executable_path/Frameworks",);
+SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+};
+};
+00000000000000000000003E = {
+isa = XCBuildConfiguration;
+name = Release;
+buildSettings = {
+INFOPLIST_FILE = "App.plist";
+PRODUCT_NAME = Leaf;
+PRODUCT_BUNDLE_IDENTIFIER = "com.example.YePin";
+LD_RUNPATH_SEARCH_PATHS = ("$(inherited)","@executable_path/Frameworks",);
+SWIFT_OPTIMIZATION_LEVEL = "-O";
+};
+};
+00000000000000000000003C = {
+isa = XCConfigurationList;
+buildConfigurations = (00000000000000000000003D,00000000000000000000003E,);
+defaultConfigurationIsVisible = 0;
+defaultConfigurationName = Release;
+};
+00000000000000000000001E = {
+isa = PBXNativeTarget;
+name = Leaf;
+buildConfigurationList = 00000000000000000000003C;
+buildPhases = (000000000000000000000028,000000000000000000000029,00000000000000000000002A,000000000000000000000008,);
+buildRules = ();
+dependencies = (000000000000000000000006,);
+productName = Leaf;
+productReference = 000000000000000000000014;
+productType = "com.apple.product.application";
+};
+00000000000000000000006F = {
+isa = PBXBuildFile;
+fileRef = 00000000000000000000000B;
+};
+00000000000000000000002B = {
+isa = PBXSourcesBuildPhase;
+buildActionMask = 2147483647;
+runOnlyForDeploymentPostprocessing = 0;
+files = (00000000000000000000006F,);
+};
+00000000000000000000002C = {
+isa = PBXFrameworksBuildPhase;
+buildActionMask = 2147483647;
+runOnlyForDeploymentPostprocessing = 0;
+files = ();
+};
+000000000000000000000070 = {
+isa = PBXBuildFile;
+fileRef = 00000000000000000000000C;
+};
+000000000000000000000071 = {
+isa = PBXBuildFile;
+fileRef = 00000000000000000000000D;
+};
+00000000000000000000002D = {
+isa = PBXResourcesBuildPhase;
+buildActionMask = 2147483647;
+runOnlyForDeploymentPostprocessing = 0;
+files = (000000000000000000000070,000000000000000000000071,);
+};
+000000000000000000000047 = {
+isa = XCBuildConfiguration;
+name = Debug;
+buildSettings = {
+INFOPLIST_FILE = "Keyboard.plist";
+PRODUCT_NAME = LeafKeyboard;
+PRODUCT_BUNDLE_IDENTIFIER = "com.example.YePin.keyboard";
+LD_RUNPATH_SEARCH_PATHS = ("$(inherited)","@executable_path/Frameworks","@executable_path/../../Frameworks",);
+APPLICATION_EXTENSION_API_ONLY = YES;
+SKIP_INSTALL = YES;
+SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+};
+};
+000000000000000000000048 = {
+isa = XCBuildConfiguration;
+name = Release;
+buildSettings = {
+INFOPLIST_FILE = "Keyboard.plist";
+PRODUCT_NAME = LeafKeyboard;
+PRODUCT_BUNDLE_IDENTIFIER = "com.example.YePin.keyboard";
+LD_RUNPATH_SEARCH_PATHS = ("$(inherited)","@executable_path/Frameworks","@executable_path/../../Frameworks",);
+APPLICATION_EXTENSION_API_ONLY = YES;
+SKIP_INSTALL = YES;
+SWIFT_OPTIMIZATION_LEVEL = "-O";
+};
+};
+000000000000000000000046 = {
+isa = XCConfigurationList;
+buildConfigurations = (000000000000000000000047,000000000000000000000048,);
+defaultConfigurationIsVisible = 0;
+defaultConfigurationName = Release;
+};
+00000000000000000000001F = {
+isa = PBXNativeTarget;
+name = LeafKeyboard;
+buildConfigurationList = 000000000000000000000046;
+buildPhases = (00000000000000000000002B,00000000000000000000002C,00000000000000000000002D,);
+buildRules = ();
+dependencies = ();
+productName = LeafKeyboard;
+productReference = 000000000000000000000015;
+productType = "com.apple.product.app-extension";
+};
+000000000000000000000001 = {
+isa = PBXProject;
+buildConfigurationList = 000000000000000000000032;
+compatibilityVersion = "Xcode 14.0";
+developmentRegion = "zh_CN";
+knownRegions = ("zh_CN",en,Base,);
+hasScannedForEncodings = 0;
+mainGroup = 000000000000000000000003;
+productRefGroup = 000000000000000000000004;
+projectDirPath = "";
+projectRoot = "";
+targets = (00000000000000000000001E,00000000000000000000001F,);
+attributes = {
+BuildIndependentTargetsInParallel = YES;
+};
+};
+};
+rootObject = 000000000000000000000001;
+}

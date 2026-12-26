@@ -1,0 +1,57 @@
+name: YePin iOS
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Publish the 1.0.8 Alpha prerelease after a successful build
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Test pinyin engine and rebuild web demo
+        run: |
+          gzip -dc Sources/base.dict.yaml.gz | shasum -a 256 | grep -q ^1de30492140ebe050d221f29af612f8ec3c1e8045487c8777c89c131c8e715cb
+          node test.cjs
+          node parity.cjs
+          python3 build.py
+          git diff --exit-code --stat -- Leaf.html
+      - name: Build and verify arm64 app and keyboard extension
+        run: bash scripts/ios.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: YePin-1.0.8-unsigned
+          path: out/
+          if-no-files-found: error
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && inputs.release) || (github.repository == '9jpjm82jgd-ui/YePin' && github.event_name == 'push' && github.event.before == 'e678fe1a9704dcee582e748cbeeece7cf9c07be7' && startsWith(github.event.head_commit.message, 'Release YePin 1.0.8 Alpha')))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: YePin-1.0.8-unsigned
+          path: out
+      - name: Publish prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd out && sha256sum -c SHA256SUMS.txt)
+          gh release create v1.0.8-alpha --target "$GITHUB_SHA" --prerelease --title "叶拼 1.0.8 Alpha · 组合拼音试用版" --notes-file RELEASE.md out/*

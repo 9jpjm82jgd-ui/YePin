@@ -1,0 +1,5 @@
+* text=auto eol=lf
+Sources/** -text
+*.png binary
+lex.js -diff
+Leaf.html -diff
