@@ -22,15 +22,49 @@ cmp engine.js "$ext/engine.js"
 cmp lex.js "$ext/lex.js"
 for bin in "$app/Leaf" "$ext/LeafKeyboard"; do xcrun lipo "$bin" -verify_arch arm64; done
 ditto "$app" "$work/Payload/Leaf.app"
-ipa="$PWD/out/YePin-1.0.15-unsigned.ipa"
-rm -f "$ipa"
-(cd "$work" && /usr/bin/zip -qXry "$ipa" Payload)
-unzip -tq "$ipa"
+# Keep the IPA simple for mobile importers: ZIP 1.0, no compression or
+# data descriptors, explicit directories, executable permissions intact.
+python3 - "$work/Payload" "$PWD/out" <<'PY'
+from pathlib import Path
+import sys
+import zipfile
+
+payload, out = map(Path, sys.argv[1:])
+ipa = out / "YP16.ipa"
+bundle = out / "YePin-1.0.16-Store.zip"
+
+def entries(folder):
+    yield folder
+    for item in sorted(folder.iterdir(), key=lambda p: (p.is_dir(), p.name != "Info.plist", p.name)):
+        if item.is_symlink():
+            raise ValueError(f"Unexpected link in app: {item.name}")
+        if item.is_dir():
+            yield from entries(item)
+        else:
+            yield item
+
+with zipfile.ZipFile(ipa, "w", allowZip64=False) as package:
+    for path in entries(payload):
+        name = path.relative_to(payload.parent).as_posix()
+        info = zipfile.ZipInfo.from_file(path, name)
+        info.create_version = info.extract_version = 10
+        package.writestr(info, b"" if path.is_dir() else path.read_bytes())
+
+with zipfile.ZipFile(ipa) as package:
+    assert package.testzip() is None
+    for entry in package.infolist():
+        assert entry.compress_type == zipfile.ZIP_STORED and not entry.flag_bits and not entry.extra
+        if not entry.is_dir():
+            assert package.read(entry) == (payload.parent / entry.filename).read_bytes()
+    for name in ("Leaf", "PlugIns/LeafKeyboard.appex/LeafKeyboard"):
+        assert (package.getinfo("Payload/Leaf.app/" + name).external_attr >> 16) & 0o111
+with zipfile.ZipFile(bundle, "w", zipfile.ZIP_DEFLATED, allowZip64=False, compresslevel=6) as wrapper:
+    wrapper.write(ipa, ipa.name)
+PY
 (
   cd out
-  rm -f YePin-1.0.15-compat.zip
-  /usr/bin/zip -qX0 YePin-1.0.15-compat.zip YePin-1.0.15-unsigned.ipa
-  unzip -tq YePin-1.0.15-compat.zip
-  unzip -p YePin-1.0.15-compat.zip YePin-1.0.15-unsigned.ipa | cmp - YePin-1.0.15-unsigned.ipa
-  shasum -a 256 YePin-1.0.15-unsigned.ipa YePin-1.0.15-compat.zip > SHA256SUMS.txt
+  unzip -tq YP16.ipa
+  unzip -tq YePin-1.0.16-Store.zip
+  unzip -p YePin-1.0.16-Store.zip YP16.ipa | cmp - YP16.ipa
+  shasum -a 256 YP16.ipa YePin-1.0.16-Store.zip > SHA256SUMS.txt
 )
