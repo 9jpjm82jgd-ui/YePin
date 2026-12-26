@@ -14,7 +14,7 @@ permissions:
 jobs:
   build:
     if: github.event_name != 'push' || !startsWith(github.event.head_commit.message, 'Publish YePin web ')
-    runs-on: macos-15-intel
+    runs-on: macos-15
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
@@ -39,7 +39,7 @@ jobs:
           if-no-files-found: error
   publish:
     needs: build
-    if: github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && inputs.release) || (github.repository == '9jpjm82jgd-ui/YePin' && github.event_name == 'push' && github.event.before == '5223fdbc51a10e2926074bb1d9525b8a9e27d30d' && startsWith(github.event.head_commit.message, 'Release YePin 1.0.14 Alpha')))
+    if: github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && inputs.release) || (github.repository == '9jpjm82jgd-ui/YePin' && github.event_name == 'push' && github.event.before == 'af343f4906efd18316acb6bac216e3dc554949df' && startsWith(github.event.head_commit.message, 'Release YePin 1.0.14 Alpha')))
     runs-on: ubuntu-latest
     permissions:
       contents: write
