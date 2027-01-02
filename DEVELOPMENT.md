@@ -66,3 +66,9 @@ xcodebuild -project Leaf.xcodeproj -target Leaf -sdk iphonesimulator -configurat
 - Node.js 下运行 node test.cjs 检查全拼、组合键、400 种双声母及词界。Linux 上另可安装 npm install @sparticuz/chromium puppeteer-core 后运行 node browser.mjs，测试移动视口点按、状态和页面宽度。
 - 已在 Linux 检查 Swift 语法树、项目对象及 plist。尚未在 Xcode 编译、签名或真机测试。Preview.png 为浏览器截图。网页单独提供清空、复制和展开候选，iOS 通过系统代理写入文本，候选栏可横滑。
 - 暂未实现轨迹滑动、跨指轨迹排序、自动记词、上下文语言模型、长按精确选韵母、空格触控板和完整系统表情库。现阶段适合验证键位和组合拼音。不要在试打页面输入敏感信息。
+
+## iOS 键盘回归测试
+
+- `node scripts/TestTouch.cjs --fixture` 使用小词表测试自适应触控，包括固定种子的 50,000 步混合操作。仓库根目录的 `node test.cjs` 使用完整词库运行同一组测试。
+- 在安装了 iOS 模拟器运行时的 Mac 上执行 `bash scripts/test-ui.sh`。脚本创建独立模拟器，加载实际键盘控件和词库，使用模拟的 UITextDocumentProxy 检查预编辑、确认、退格、切页、图标与切换输入框。结束时删除专用模拟器。
+- CI 中以日志中的 `YePin keyboard UI checks passed` 为运行通过依据。模拟器运行时缺失或启动超时只会编译测试程序，不能算作交互验证。模拟输入框没有覆盖第三方 App 的行为，手势、震动、双指连续点按和视觉反馈还需真机验证。

@@ -878,7 +878,9 @@ class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate
 
     private func commit() {
         guard !raw.isEmpty else { return }
-        let word = fullConversion()
+        // A full-length character can also come from the supplementary
+        // character list even if the main decoder has no complete path.
+        let word = candidates.first.flatMap { $0.count == raw.count ? $0.word : nil } ?? fullConversion()
         _ = js.objectForKeyedSubscript("recordPick")?.call(withArguments:[raw,word,raw.count])
         confirmTouches(raw.count)
         raw = ""

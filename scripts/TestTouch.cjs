@@ -85,3 +85,43 @@ for (const key of alphabet) {
   }
 }
 console.log('Adaptive letter boundaries, learning, profile, corrections and protected centers passed')
+
+// Repeatable mixed-input stress test. Exercise holes in pending (after reset),
+// partial commits, corrections, combo keys and switching orientations.
+reset()
+let seed = 456
+function random() {
+  seed = (Math.imul(1664525, seed) + 1013904223) >>> 0
+  return seed / 4294967296
+}
+let raw = '', time = 0
+for (let i = 0; i < 50000; i++) {
+  time += random() * .15
+  const action = random()
+  if (raw.length && (action < .09 || raw.length >= 36)) {
+    const count = 1 + Math.floor(random() * raw.length)
+    const snapshot = model.confirm(raw, count)
+    if (snapshot) {
+      const rows = JSON.parse(snapshot)
+      assert(rows.length <= 52)
+      for (const [id, n, x, y, spread] of rows) {
+        assert(/^[01][a-z]$/.test(id) && n >= 1 && n <= 64)
+        assert(Math.max(Math.abs(x), Math.abs(y)) <= .16 && spread >= 0 && spread <= .25)
+      }
+    }
+    raw = raw.slice(count)
+  } else if (raw.length && action < .3) {
+    model.erase(raw.length, time)
+    raw = raw.slice(0, -1)
+  } else if (action > .98) {
+    model.clear()
+    if (action > .99) raw = ''
+  } else {
+    const j = Math.floor(random() * 25), x = random(), y = random() - .5, combo = random() < .1
+    const key = model.pick([[alphabet[j], x, y], [alphabet[j+1], x-1, y]], raw, combo, random() < .3, time)
+    if (x < .38) assert.equal(key, alphabet[j])
+    if (x > .62) assert.equal(key, alphabet[j+1])
+    raw += combo && 'zcsnaeiouv'.includes(key) ? key.toUpperCase() : key
+  }
+}
+console.log('50,000 mixed touch operations passed')
