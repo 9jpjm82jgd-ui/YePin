@@ -57,6 +57,11 @@ for (const [x, delay, expected] of [[.48,.3,2],[.05,.3,1],[.48,3,1]]) {
   if (expected === 2) assert(rows[0][2] < 0)
 }
 reset()
+for (const raw of ['', 'k', 'kk']) pick(.48, raw, 1)
+for (const length of [3, 2, 1]) model.erase(length, 1.1)
+pick(1, '', 1.3)
+assert.equal(commit('i')[0][1], 1, 'bulk deletion is not a correction')
+reset()
 pick(.12)
 model.clear()
 assert.equal(model.confirm('k', 1), '')

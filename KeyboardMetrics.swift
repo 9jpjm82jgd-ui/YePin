@@ -109,7 +109,8 @@ struct KeyboardMetrics {
         let grid = h - header
         let preferredGap: CGFloat = compact ? 5 : 11
         let preferredKey: CGFloat = compact ? 35 : 43
-        let minimumGap: CGFloat = compact ? 4 : 8
+        // Give the taller header room by using the inter-row gaps first.
+        let minimumGap: CGFloat = compact ? 4 : 6
         let normalGap = min(grid * 0.055, preferredGap, max(minimumGap, (grid - 4 * preferredKey) / 3))
         key = (grid - 3 * normalGap) / 4
         // At a grid height of 201 pt the last key ends 4 pt above the reference edge.

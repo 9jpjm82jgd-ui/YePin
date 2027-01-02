@@ -23,11 +23,11 @@ enum GeometryChecks {
         precondition(KeyboardHeight(saved: nil).value == 0)
         checkPages()
         let small = KeyboardMetrics(height: 226, compact: false, rounded: true)
-        precondition(small.header == 44 && small.key >= 39)
+        precondition(small.header == 44 && small.key >= 41)
         // The arrow reserves a full row without intercepting first-row letters.
         for height in [CGFloat(237), 238, 250] {
             let phone = KeyboardMetrics(height: height, compact: false, rounded: true)
-            precondition(phone.header >= 44 && phone.key >= 42)
+            precondition(phone.header >= 44 && phone.key == 43)
         }
         let reference = KeyboardMetrics(height: 238, compact: false, rounded: true)
         let action = reference.actionFrame(width: 402, expanded: false, available: reference.header)

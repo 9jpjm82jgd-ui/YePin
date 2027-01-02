@@ -5,6 +5,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 xcrun swiftc KeyboardMetrics.swift scripts/TestKeyboardMetrics.swift -o "$work/test-metrics"
 "$work/test-metrics"
+xcrun swift scripts/TestTouchBridge.swift
 mkdir -p out "$work/Payload"
 xcodebuild -version
 xcodebuild -project Leaf.xcodeproj -target Leaf -configuration Release -sdk iphoneos \

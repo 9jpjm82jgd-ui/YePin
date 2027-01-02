@@ -3,11 +3,12 @@
 var touchModel = (() => {
   const limit = (n, bound) => Math.max(-bound, Math.min(bound, n))
   const stats = new Map()
-  let pending = [], erased = null
+  let pending = [], erased = null, deleting = false
 
   function clear() {
     pending = []
     erased = null
+    deleting = false
   }
 
   function restore(json) {
@@ -73,6 +74,7 @@ var touchModel = (() => {
     pending.length = raw.length
     const previous = erased
     erased = null
+    deleting = false
     let correction = null
     if (previous && previous.tap.key !== selected.key &&
         time >= previous.time && time - previous.time <= 1.2) {
@@ -88,7 +90,8 @@ var touchModel = (() => {
   function erase(length, time) {
     const tap = pending.length === length ? pending.pop() : null
     pending.length = Math.max(0, length - 1)
-    erased = !erased && tap && time >= tap.time && time - tap.time <= 1.5 ? {tap, time} : null
+    erased = !deleting && tap && time >= tap.time && time - tap.time <= 1.5 ? {tap, time} : null
+    deleting = true
   }
 
   function learn(t) {
@@ -104,6 +107,7 @@ var touchModel = (() => {
 
   function confirm(raw, count) {
     erased = null
+    deleting = false
     if (raw.length !== pending.length) { clear(); return '' }
     let changed = false
     pending.splice(0, count).forEach((tap, i) => {
