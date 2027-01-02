@@ -88,12 +88,17 @@ private final class KeyboardSurface: UIView {
     }
 
     var onTap: ((CGPoint, TimeInterval) -> LetterKey?)?
-    private var heldKeys = [UITouch: LetterKey]()
+    private var heldKeys = [ObjectIdentifier: LetterKey]()
+
+    func releaseLetters() {
+        for key in heldKeys.values { key.isHighlighted = false }
+        heldKeys.removeAll(keepingCapacity: true)
+    }
 
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         guard isUserInteractionEnabled, !isHidden, alpha > 0.01,
               let target = key(at: point) else { return super.hitTest(point, with: event) }
-        if onTap != nil, target is LetterKey, !UIAccessibility.isVoiceOverRunning { return self }
+        if target is LetterKey, !UIAccessibility.isVoiceOverRunning { return self }
         return target
     }
 
@@ -102,7 +107,7 @@ private final class KeyboardSurface: UIView {
             let point = touch.location(in: self)
             guard let fallback = self.key(at: point) as? LetterKey else { continue }
             let key = onTap?(point, touch.timestamp) ?? fallback
-            heldKeys[touch] = key
+            heldKeys[ObjectIdentifier(touch)] = key
             key.isHighlighted = true
             key.sendActions(for: .touchDown)
         }
@@ -110,7 +115,7 @@ private final class KeyboardSurface: UIView {
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
         for touch in touches {
-            if let key = heldKeys.removeValue(forKey: touch), !heldKeys.values.contains(key) {
+            if let key = heldKeys.removeValue(forKey: ObjectIdentifier(touch)), !heldKeys.values.contains(key) {
                 key.isHighlighted = false
             }
         }
@@ -121,7 +126,7 @@ private final class KeyboardSurface: UIView {
     }
 }
 
-final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate {
+final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate, UIScrollViewDelegate {
     private let surface = KeyboardSurface()
     private var model: JSValue?
     private let adaptive = UISwitch()
@@ -292,6 +297,9 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
     private let badge = UILabel()
     private var expanded = false
     private var choices = [UIButton]()
+    private var candidates = [(word: String, count: Int)]()
+    private var choicePool = [UIButton]()
+    private let initialChoices = 24
     private var keys = [[KeyCap]]()
     private var raw = ""
     private var mode = 0
@@ -339,6 +347,7 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
         firstBackground.isUserInteractionEnabled = false
         firstBackground.isHidden = true
         bar.addSubview(firstBackground)
+        bar.delegate = self
         bar.contentInsetAdjustmentBehavior = .never
         bar.showsHorizontalScrollIndicator = false
         bar.isDirectionalLockEnabled = true
@@ -416,6 +425,8 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
         rebuild()
     }
     private func rebuild() {
+        surface.releaseLetters()
+        lastPaint = nil
         surface.cells = []
         keys.flatMap { $0 }.forEach { $0.removeFromSuperview() }
         let rows = page.rows(globe: needsInputModeSwitchKey)
@@ -466,6 +477,10 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
         tapFeedback()
         expanded.toggle()
         if expanded {
+            showChoices(upTo: candidates.count)
+            surface.releaseLetters()
+            held = false
+            paint()
             timer?.invalidate()
             timer = nil
         }
@@ -551,7 +566,6 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
         var cx: CGFloat = 0
         var cy: CGFloat = 0
         for (index,b) in choices.enumerated() {
-            b.titleLabel?.font = .systemFont(ofSize: 19)
             b.titleEdgeInsets = UIEdgeInsets(top: expanded ? 0 : -lift, left: 0, bottom: expanded ? 0 : lift, right: 0)
             let title = (b.currentTitle ?? "") as NSString
             let ink = title.size(withAttributes: [.font: b.titleLabel?.font ?? UIFont.systemFont(ofSize: 19)]).width
@@ -597,11 +611,22 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
         surface.cells = expanded ? [] : keys
     }
 
+    private struct KeyAppearance: Equatable {
+        let dark, combo, locked, send, activeSend: Bool
+    }
+    private var lastPaint: KeyAppearance?
+
     private func paint() {
         let dark = traitCollection.userInterfaceStyle == .dark
+        let send = textDocumentProxy.returnKeyType == .send
+        let activeSend = send && (!raw.isEmpty || textDocumentProxy.hasText)
+        let state = KeyAppearance(dark: dark, combo: combo, locked: mode == 2,
+                                  send: send, activeSend: activeSend)
+        guard state != lastPaint else { return }
+        lastPaint = state
         // The host supplies the continuous material above and below the keys.
         let icons = ["地球":"globe", "⇧": mode == 2 ? "capslock.fill" : (combo ? "shift.fill" : "shift"),
-                     "⌫":"delete.left", "↵": textDocumentProxy.returnKeyType == .send ? "arrow.up" : "return"]
+                     "⌫":"delete.left", "↵": send ? "arrow.up" : "return"]
         let names = ["地球":"切换键盘","⇧":"组合","⌫":"删除","↵":"回车"]
         for b in keys.flatMap({$0}) {
             guard let k = b.accessibilityIdentifier else { continue }
@@ -622,8 +647,7 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
                 let config = UIImage.SymbolConfiguration(pointSize: 15, weight: .regular)
                 b.setImage(UIImage(systemName: icon, withConfiguration: config), for: .normal)
                 b.setTitle(nil, for: .normal)
-                if k == "↵" && textDocumentProxy.returnKeyType == .send {
-                    let activeSend = textDocumentProxy.hasText || !raw.isEmpty
+                if k == "↵" && send {
                     b.capColor = activeSend ? UIColor(displayP3Red: 52/255, green: 120/255, blue: 246/255, alpha: 1)
                         : UIColor.label.withAlphaComponent(0.15)
                     b.tintColor = activeSend ? .white : .tertiaryLabel
@@ -647,6 +671,7 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
     }
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
         super.traitCollectionDidChange(previousTraitCollection)
+        lastPaint = nil
         if isViewLoaded { paint() }
     }
     private func call(_ name: String) -> JSValue? {
@@ -685,44 +710,80 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
         if id != nil { proxy.unmarkText() }
     }
 
+    // Reuse the first screens of candidates. A keystroke must not allocate
+    // and lay out every single-character match in a large syllable bucket.
     private func refresh() {
         updateMarkedPreview()
         expanded = false
         configureTouch()
-        choices.forEach { $0.removeFromSuperview() }
-        choices.removeAll(keepingCapacity: true)
         paint()
-        var list = call("candidates")?.toArray() as? [[Any]] ?? []
-        if list.isEmpty && !raw.isEmpty { list = [[raw.lowercased(),raw.count]] }
-        for entry in list {
-            guard let word = entry.first as? String, let n = entry.last as? Int else { continue }
-            let b = UIButton(type:.system)
-            b.setTitle(word,for:.normal)
-            b.setTitleColor(n == -1 ? .systemGreen : .label,for:.normal)
-            b.titleLabel?.font = .systemFont(ofSize:20)
-            b.titleLabel?.adjustsFontSizeToFitWidth = true
-            b.addAction(UIAction { [weak self] _ in
-                guard let self, n <= self.raw.count else { return }
-                self.tapFeedback()
-                if n == -1 {
-                    if let json = self.call("persistAction")?.toString() {
-                        UserDefaults.standard.set(json,forKey:"leaf.manual.v1")
-                    }
-                    self.refresh()
-                    return
-                }
-                _ = self.js.objectForKeyedSubscript("recordPick")?.call(withArguments:[self.raw,word,n])
-                self.confirmTouches(n)
-                self.raw.removeFirst(n)
-                self.accept(word)
-                self.refresh()
-            },for:.touchUpInside)
-            bar.addSubview(b)
+        let list = call("candidates")?.toArray() as? [[Any]] ?? []
+        candidates = list.compactMap { entry in
+            guard let word = entry.first as? String, let n = entry.last as? Int else { return nil }
+            return (word, n)
+        }
+        if candidates.isEmpty && !raw.isEmpty { candidates = [(raw.lowercased(), raw.count)] }
+        for button in choices {
+            if button.isTracking { button.cancelTracking(with: nil) }
+            button.isHidden = true
+            if choicePool.count < initialChoices { choicePool.append(button) }
+            else { button.removeFromSuperview() }
+        }
+        choices.removeAll(keepingCapacity: true)
+        showChoices(upTo: UIAccessibility.isVoiceOverRunning ? candidates.count : initialChoices)
+        bar.contentOffset = .zero
+        view.setNeedsLayout()
+    }
+
+    private func showChoices(upTo limit: Int) {
+        while choices.count < min(limit, candidates.count) {
+            let i = choices.count
+            let item = candidates[i]
+            let b: UIButton
+            if let reused = choicePool.popLast() {
+                b = reused
+            } else {
+                b = UIButton(type: .system)
+                b.titleLabel?.font = .systemFont(ofSize: 19)
+                b.titleLabel?.adjustsFontSizeToFitWidth = true
+                b.addTarget(self, action: #selector(pickCandidate(_:)), for: .touchUpInside)
+                bar.addSubview(b)
+            }
+            b.tag = i
+            b.setTitle(item.word, for: .normal)
+            b.setTitleColor(item.count == -1 ? .systemGreen : .label, for: .normal)
+            b.isHidden = false
             choices.append(b)
         }
-        view.setNeedsLayout()
-        bar.contentOffset = .zero
     }
+
+    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        guard scrollView === bar, choices.count < candidates.count else { return }
+        showChoices(upTo: candidates.count)
+        view.setNeedsLayout()
+    }
+
+    @objc private func pickCandidate(_ button: UIButton) {
+        timer?.invalidate()
+        timer = nil
+        let i = button.tag
+        guard choices.indices.contains(i), choices[i] === button, candidates.indices.contains(i) else { return }
+        let (word, n) = candidates[i]
+        guard n >= -1, n <= raw.count else { return }
+        tapFeedback()
+        if n == -1 {
+            if let json = call("persistAction")?.toString() {
+                UserDefaults.standard.set(json, forKey: "leaf.manual.v1")
+            }
+        } else {
+            _ = js.objectForKeyedSubscript("recordPick")?.call(withArguments: [raw, word, n])
+            confirmTouches(n)
+            raw.removeFirst(n)
+            accept(word)
+        }
+        refresh()
+    }
+
     private func commit() {
         guard !raw.isEmpty else { return }
         let word = call("first")?.toString() ?? raw.lowercased()
@@ -760,12 +821,14 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
     }
     @objc private func down(_ b: UIButton) {
         guard let k = b.accessibilityIdentifier else { return }
+        // A new keystroke ends any overlapping deletion before it can
+        // remove the new letter, even if the previous finger is still down.
+        timer?.invalidate()
+        timer = nil
         if k == "⇧" { held = true; used = false; paint(); return }
         if held { used = true }
         last = 0
         if let next = page.destination(k) {
-            timer?.invalidate()
-            timer = nil
             model?.invokeMethod("clear", withArguments: [])
             page = next
             mode = 0
@@ -775,8 +838,7 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
         }
         switch k {
         case "⌫":
-            timer?.invalidate()
-            timer = nil
+            if mode == 1 { mode = 0 }
             guard erase() else { return }
             let t = Timer(timeInterval: 0.085, repeats: true) { [weak self] tick in
                 guard let self, self.erase() else {
@@ -787,6 +849,7 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
             t.fireDate = Date(timeIntervalSinceNow:0.42)
             RunLoop.main.add(t,forMode:.common)
             timer = t
+            return // erase() has already refreshed the preview and candidates.
         case "空格":
             if raw.isEmpty { textDocumentProxy.insertText(" ") } else { commit() }
         case "，","↵":
@@ -817,6 +880,10 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
     override func textDidChange(_ textInput: UITextInput?) {
         super.textDidChange(textInput)
         if let id = markedDocument, id != textDocumentProxy.documentIdentifier {
+            surface.releaseLetters()
+            timer?.invalidate()
+            timer = nil
+            held = false
             markedDocument = nil
             markedPreview = ""
             model?.invokeMethod("clear", withArguments: [])
