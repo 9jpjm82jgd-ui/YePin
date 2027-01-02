@@ -16,9 +16,39 @@ private final class DisclosureButton: UIButton {
 }
 
 private class KeyCap: UIButton {
-    var hitArea: CGRect = .null
-    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
-        (hitArea.isNull ? bounds : hitArea).contains(point)
+    // The UIButton fills its entire cell. Only the drawn cap is inset.
+    var capFrame = CGRect.zero
+    private var face: CGRect { capFrame.offsetBy(dx: -frame.minX, dy: -frame.minY) }
+    private lazy var fill: CALayer = {
+        let layer = CALayer()
+        layer.cornerCurve = .continuous
+        self.layer.insertSublayer(layer, at: 0)
+        return layer
+    }()
+    var capColor: UIColor = .clear {
+        didSet {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            fill.backgroundColor = capColor.resolvedColor(with: traitCollection).cgColor
+            CATransaction.commit()
+        }
+    }
+
+    func place(in cell: CGRect, radius: CGFloat) {
+        frame = cell
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        fill.frame = face
+        fill.cornerRadius = radius
+        shade.frame = fill.bounds
+        shade.cornerRadius = radius
+        shade.cornerCurve = .continuous
+        CATransaction.commit()
+        setNeedsLayout()
+    }
+
+    override func contentRect(forBounds bounds: CGRect) -> CGRect {
+        capFrame.isEmpty ? bounds : face
     }
 
     // A separate background layer stays below the title, icon and space badge.
@@ -26,19 +56,9 @@ private class KeyCap: UIButton {
         let overlay = CALayer()
         overlay.backgroundColor = UIColor.black.withAlphaComponent(0.23).cgColor
         overlay.isHidden = true
-        layer.insertSublayer(overlay, at: 0)
+        fill.addSublayer(overlay)
         return overlay
     }()
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        shade.frame = bounds
-        shade.cornerRadius = layer.cornerRadius
-        shade.cornerCurve = layer.cornerCurve
-        CATransaction.commit()
-    }
 
     override var isHighlighted: Bool {
         didSet {
@@ -55,11 +75,24 @@ private class KeyCap: UIButton {
 private final class LetterKey: KeyCap {}
 
 private final class KeyboardSurface: UIView {
+    var cells = [[KeyCap]]() {
+        didSet { frames = cells.map { $0.map { $0.frame } } }
+    }
+    private var frames = [[CGRect]]()
+
+    private func key(at point: CGPoint) -> KeyCap? {
+        guard bounds.contains(point),
+              let index = KeyboardMetrics.hitIndex(point, in: frames) else { return nil }
+        let key = cells[index.row][index.column]
+        return key.isHidden ? nil : key
+    }
+
     var onTap: ((CGPoint, TimeInterval) -> LetterKey?)?
     private var heldKeys = [UITouch: LetterKey]()
 
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-        let target = super.hitTest(point, with: event)
+        guard isUserInteractionEnabled, !isHidden, alpha > 0.01,
+              let target = key(at: point) else { return super.hitTest(point, with: event) }
         if onTap != nil, target is LetterKey, !UIAccessibility.isVoiceOverRunning { return self }
         return target
     }
@@ -67,7 +100,7 @@ private final class KeyboardSurface: UIView {
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         for touch in touches.sorted(by: { $0.timestamp < $1.timestamp }) {
             let point = touch.location(in: self)
-            guard let fallback = super.hitTest(point, with: event) as? LetterKey else { continue }
+            guard let fallback = self.key(at: point) as? LetterKey else { continue }
             let key = onTap?(point, touch.timestamp) ?? fallback
             heldKeys[touch] = key
             key.isHighlighted = true
@@ -128,16 +161,16 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
         guard !expanded, page == .pinyin, !UIAccessibility.isVoiceOverRunning,
               let first = keys.first, first.count == 10, keys.count == 4,
               point.y >= first[0].frame.minY, point.y < keys[3][0].frame.minY else { return nil }
-        let dx = first[1].center.x - first[0].center.x
-        let dy = keys[1][0].center.y - first[0].center.y
+        let dx = first[1].capFrame.midX - first[0].capFrame.midX
+        let dy = keys[1][0].capFrame.midY - first[0].capFrame.midY
         guard dx > 0, dy > 0 else { return nil }
         var nearby = [[Any]]()
         var fallback: LetterKey?
         for row in keys.prefix(3) {
             for case let key as LetterKey in row {
                 guard !key.isHidden, let name = key.accessibilityIdentifier else { continue }
-                let x = (point.x - key.center.x) / dx
-                let y = (point.y - key.center.y) / dy
+                let x = (point.x - key.capFrame.midX) / dx
+                let y = (point.y - key.capFrame.midY) / dy
                 if key.frame.contains(point) { fallback = key }
                 if abs(x) <= 0.68 && abs(y) <= 0.68 {
                     nearby.append([name, Double(x), Double(y)])
@@ -383,6 +416,7 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
         rebuild()
     }
     private func rebuild() {
+        surface.cells = []
         keys.flatMap { $0 }.forEach { $0.removeFromSuperview() }
         let rows = page.rows(globe: needsInputModeSwitchKey)
         keys = rows.map { row in row.map { k in
@@ -390,8 +424,6 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
             let b: KeyCap = letter ? LetterKey(type: .custom) : KeyCap(type: .custom)
             b.adjustsImageWhenHighlighted = false
             b.accessibilityIdentifier = k
-            b.layer.cornerRadius = 9
-            b.layer.cornerCurve = .continuous
             b.titleLabel?.adjustsFontSizeToFitWidth = true
             b.titleLabel?.font = .systemFont(ofSize: k.count > 1 ? 17 : 25)
             b.isExclusiveTouch = false
@@ -542,8 +574,7 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
                 b.isHidden = expanded
                 let (x, width) = page.column(j, row: r, count: row.count, width: w)
                 let rowFrame = layout.row(r, scale: pixels)
-                b.frame = CGRect(x: snap(x), y: rowFrame.y, width: snap(x+width)-snap(x), height: rowFrame.height)
-                b.layer.cornerRadius = min(7 * scale, b.bounds.height * 0.20)
+                b.capFrame = CGRect(x: snap(x), y: rowFrame.y, width: snap(x+width)-snap(x), height: rowFrame.height)
                 let k = b.accessibilityIdentifier
                 let size: CGFloat
                 if k == "拼音" { size = 14 }
@@ -551,17 +582,19 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
                 else if r == 3 { size = 18 }
                 else { size = min(page == .pinyin ? 24 : 22, layout.pitch * 0.57) }
                 b.titleLabel?.font = .systemFont(ofSize: size)
-                if b.accessibilityIdentifier == "空格" {
-                    badge.frame = CGRect(x: width-21, y: b.bounds.height-19, width: 17, height: 17)
+            }
+        }
+        let hits = KeyboardMetrics.hitFrames(keys.map { $0.map { $0.capFrame } }, width: w, height: h)
+        for (r, row) in keys.enumerated() {
+            for (j, key) in row.enumerated() {
+                key.place(in: hits[r][j], radius: min(7 * scale, key.capFrame.height * 0.20))
+                if key.accessibilityIdentifier == "空格" {
+                    let face = key.convert(key.capFrame, from: surface)
+                    badge.frame = CGRect(x: face.maxX-21, y: face.maxY-19, width: 17, height: 17)
                 }
             }
         }
-        let hits = KeyboardMetrics.hitFrames(keys.map { $0.map { $0.frame } }, width: w, height: h)
-        for (r, row) in keys.enumerated() {
-            for (j, key) in row.enumerated() {
-                key.hitArea = key.convert(hits[r][j], from: surface)
-            }
-        }
+        surface.cells = expanded ? [] : keys
     }
 
     private func paint() {
@@ -580,7 +613,7 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
                 if k == "⇧" && mode == 2 { label = "⇪" }
             }
             let active = k == "⇧" && combo
-            b.backgroundColor = active ? .systemGreen : green
+            b.capColor = active ? .systemGreen : green
                 ? (dark ? UIColor(red:0.19,green:0.34,blue:0.26,alpha:1) : UIColor(red:0.83,green:0.93,blue:0.85,alpha:1))
                 : (dark ? UIColor(white:0.31,alpha:1) : .white)
             b.setTitleColor(.label,for:.normal)
@@ -591,7 +624,7 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
                 b.setTitle(nil, for: .normal)
                 if k == "↵" && textDocumentProxy.returnKeyType == .send {
                     let activeSend = textDocumentProxy.hasText || !raw.isEmpty
-                    b.backgroundColor = activeSend ? UIColor(displayP3Red: 52/255, green: 120/255, blue: 246/255, alpha: 1)
+                    b.capColor = activeSend ? UIColor(displayP3Red: 52/255, green: 120/255, blue: 246/255, alpha: 1)
                         : UIColor.label.withAlphaComponent(0.15)
                     b.tintColor = activeSend ? .white : .tertiaryLabel
                 } else { b.tintColor = .label }

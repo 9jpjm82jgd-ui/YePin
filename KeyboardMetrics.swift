@@ -141,6 +141,17 @@ struct KeyboardMetrics {
         }
     }
 
+    // Choose by upper boundaries only. Adjacent fractional frames can differ
+    // by an ulp after conversion to local coordinates.
+    static func hitIndex(_ point: CGPoint, in cells: [[CGRect]]) -> (row: Int, column: Int)? {
+        guard let first = cells.first?.first, let last = cells.last?.last,
+              point.x >= 0, point.y >= first.minY,
+              point.y < last.maxY else { return nil }
+        guard let r = cells.firstIndex(where: { point.y < ($0.first?.maxY ?? 0) }),
+              let c = cells[r].firstIndex(where: { point.x < $0.maxX }) else { return nil }
+        return (r, c)
+    }
+
     func actionFrame(width: CGFloat, expanded: Bool, available: CGFloat) -> CGRect {
         let target = min(width / 3, 46)
         return CGRect(x: width-target, y: 0, width: target,

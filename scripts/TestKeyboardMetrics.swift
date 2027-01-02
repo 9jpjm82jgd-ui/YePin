@@ -130,6 +130,26 @@ enum GeometryChecks {
                                 caps.append(line)
                             }
                             let hits = KeyboardMetrics.hitFrames(caps, width: width, height: height)
+                            // Exercise the same resolver as KeyboardSurface, including
+                            // exact seams, both sides, and intersections between rows.
+                            let top = caps[0][0].minY
+                            precondition(KeyboardMetrics.hitIndex(CGPoint(x: 1, y: top-1), in: hits) == nil)
+                            for (r, line) in hits.enumerated() {
+                                for (j, cell) in line.enumerated() {
+                                    let mid = CGPoint(x: cell.midX, y: cell.midY)
+                                    let index = KeyboardMetrics.hitIndex(mid, in: hits)
+                                    precondition(index?.row == r && index?.column == j)
+                                    if j+1 < line.count {
+                                        let edge = CGPoint(x: cell.maxX, y: cell.midY)
+                                        precondition(KeyboardMetrics.hitIndex(edge, in: hits)?.column == j+1)
+                                    }
+                                    for x in [cell.maxX-0.01, cell.maxX, cell.maxX+0.01] where x < width {
+                                        for y in [cell.maxY-0.01, cell.maxY, cell.maxY+0.01] where y < height {
+                                            precondition(KeyboardMetrics.hitIndex(CGPoint(x: x, y: y), in: hits) != nil)
+                                        }
+                                    }
+                                }
+                            }
                             var y = caps[0][0].minY
                             for (r, row) in hits.enumerated() {
                                 var x: CGFloat = 0
