@@ -23,28 +23,33 @@ enum GeometryChecks {
         precondition(KeyboardHeight(saved: nil).value == 0)
         checkPages()
         let small = KeyboardMetrics(height: 226, compact: false, rounded: true)
-        precondition(small.highlight == 29 && small.divider == 29 && small.key >= 42)
-        // Reference screenshot: keyboard extension ends at pixel 2397.
+        precondition(small.header == 44 && small.key >= 39)
+        // The arrow reserves a full row without intercepting first-row letters.
         for height in [CGFloat(237), 238, 250] {
             let phone = KeyboardMetrics(height: height, compact: false, rounded: true)
-            precondition(2397 - 3 * height + 3 * phone.row(0, scale: 3).y == 1794)
-            precondition(phone.key == 43 && phone.divider >= 29)
+            precondition(phone.header >= 44 && phone.key >= 42)
         }
         let reference = KeyboardMetrics(height: 238, compact: false, rounded: true)
         let action = reference.actionFrame(width: 402, expanded: false, available: reference.header)
-        precondition(action == CGRect(x: 348, y: 0, width: 54, height: 37))
-        precondition(action.contains(CGPoint(x: 349, y: 1)))
-        precondition(action.contains(CGPoint(x: 401, y: 36)))
-        precondition(!action.contains(CGPoint(x: 347, y: 20)))
-        precondition(!action.contains(CGPoint(x: 380, y: 38)))
-        precondition(1683 + 3 * reference.center == 1719)
-        for (i, expected) in [1794, 1956, 2118, 2274].enumerated() {
-            let row = reference.row(i, scale: 3)
-            precondition(1683 + row.y * 3 == CGFloat(expected))
-            precondition(row.height == (i == 3 ? 41 : 43))
+        precondition(action == CGRect(x: 326, y: 0, width: 76, height: 44))
+        precondition(action.contains(CGPoint(x: 327, y: 1)))
+        precondition(action.contains(CGPoint(x: 401, y: 43)))
+        precondition(!action.contains(CGPoint(x: 325, y: 20)))
+        precondition(!action.contains(CGPoint(x: 380, y: 44)))
+        for width in [CGFloat(320), 375, 390, 402, 430, 852] {
+            let button = reference.actionFrame(width: width, expanded: false, available: reference.header)
+            precondition(button.maxX == width && button.width == 76)
+            for scale in [CGFloat(2), CGFloat(3)] {
+                precondition(button.maxY == reference.row(0, scale: scale).y)
+            }
         }
         let tall = KeyboardMetrics(height: 250, compact: false, rounded: true)
         precondition(tall.highlight == 37 && tall.center == 22.5)
+        for (i, expected) in [49, 103, 157, 209].enumerated() {
+            let row = tall.row(i, scale: 3)
+            precondition(row.y == CGFloat(expected))
+            precondition(row.height == (i == 3 ? 41 : 43))
+        }
         var count = 0
         for compact in [false, true] {
             for rounded in [false, true] {
@@ -58,7 +63,7 @@ enum GeometryChecks {
                     precondition(action.maxX == 402 && action.maxY == m.header)
                     let room = max(1, h - 126)
                     let close = m.actionFrame(width: 402, expanded: true, available: room)
-                    precondition(close.height <= room && close.height >= min(64, room))
+                    precondition(close.height <= room && close.height >= min(80, room))
                     for scale in [CGFloat(2), CGFloat(3)] {
                         var end = (action.maxY * scale).rounded() / scale
                         for i in 0..<4 {

@@ -10,8 +10,105 @@ private final class DisclosureButton: UIButton {
     }
 }
 
+/// Route only direct touches on letters and gaps. Other controls, VoiceOver
+/// and the expanded candidate list retain their normal UIKit event handling.
+private final class LetterKey: UIButton {}
+
+private final class KeyboardSurface: UIView {
+    var onTap: ((CGPoint, TimeInterval) -> LetterKey?)?
+    private var heldKeys = [UITouch: LetterKey]()
+
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        let target = super.hitTest(point, with: event)
+        if onTap != nil, target is LetterKey, !UIAccessibility.isVoiceOverRunning { return self }
+        return target
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        for touch in touches.sorted(by: { $0.timestamp < $1.timestamp }) {
+            guard let key = onTap?(touch.location(in: self), touch.timestamp) else { continue }
+            heldKeys[touch] = key
+            key.isHighlighted = true
+            key.sendActions(for: .touchDown)
+        }
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        for touch in touches {
+            if let key = heldKeys.removeValue(forKey: touch), !heldKeys.values.contains(key) {
+                key.isHighlighted = false
+            }
+        }
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        touchesEnded(touches, with: event)
+    }
+}
+
 final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate {
-    private let surface = UIView()
+    private let surface = KeyboardSurface()
+    private var model: JSValue?
+    private let adaptive = UISwitch()
+    private let adaptiveLabel = UILabel()
+    private let resetTouch = UIButton(type: .system)
+    private let profileKey = "leaf.touchProfile.v1"
+    private let enabledKey = "leaf.adaptiveTouch.v1"
+
+    private func configureTouch() {
+        surface.onTap = nil
+        if adaptive.isOn, model != nil, !expanded, page == .pinyin {
+            surface.onTap = { [weak self] point, time in self?.letter(at: point, time: time) }
+        }
+    }
+
+    @objc private func toggleTouch() {
+        UserDefaults.standard.set(adaptive.isOn, forKey: enabledKey)
+        model?.invokeMethod("clear", withArguments: [])
+        configureTouch()
+    }
+
+    @objc private func resetProfile() {
+        UserDefaults.standard.removeObject(forKey: profileKey)
+        model?.invokeMethod("restore", withArguments: ["[]"])
+        resetTouch.isEnabled = false
+    }
+
+    private func confirmTouches(_ count: Int) {
+        guard adaptive.isOn, count > 0,
+              let result = model?.invokeMethod("confirm", withArguments: [raw, count]),
+              result.isString, let json = result.toString(), !json.isEmpty else { return }
+        UserDefaults.standard.set(json, forKey: profileKey)
+        resetTouch.isEnabled = true
+    }
+
+    private func letter(at point: CGPoint, time: TimeInterval) -> LetterKey? {
+        guard !expanded, page == .pinyin, !UIAccessibility.isVoiceOverRunning,
+              let first = keys.first, first.count == 10, keys.count == 4,
+              point.y >= first[0].frame.minY, point.y < keys[3][0].frame.minY else { return nil }
+        let dx = first[1].center.x - first[0].center.x
+        let dy = keys[1][0].center.y - first[0].center.y
+        guard dx > 0, dy > 0 else { return nil }
+        var nearby = [[Any]]()
+        var fallback: LetterKey?
+        for row in keys.prefix(3) {
+            for case let key as LetterKey in row {
+                guard !key.isHidden, let name = key.accessibilityIdentifier else { continue }
+                let x = (point.x - key.center.x) / dx
+                let y = (point.y - key.center.y) / dy
+                if key.frame.contains(point) { fallback = key }
+                if abs(x) <= 0.68 && abs(y) <= 0.68 {
+                    nearby.append([name, Double(x), Double(y)])
+                }
+            }
+        }
+        guard !nearby.isEmpty else { return fallback }
+        if raw.count >= 36 { commit() }
+        let args: [Any] = [nearby, raw, combo, compact, time]
+        guard let name = model?.invokeMethod("pick", withArguments: args)?.toString() else { return fallback }
+        return keys.joined().first { $0.accessibilityIdentifier == name } as? LetterKey ?? fallback
+    }
+
     private let stepper = UIStepper()
     private let presets = UISegmentedControl(items: ["系统", "238 pt", "250 pt"])
     private let heightKey = "leaf.portraitHeight.v2"
@@ -217,13 +314,39 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
         if ready, let saved = UserDefaults.standard.string(forKey:"leaf.manual.v1") {
             _ = js.objectForKeyedSubscript("restorePersonal")?.call(withArguments:[saved])
         }
+        if ready, let url = Bundle.main.url(forResource: "touch", withExtension: "js"),
+           let code = try? String(contentsOf: url, encoding: .utf8) {
+            js.evaluateScript(code)
+            if js.exception == nil, let value = js.objectForKeyedSubscript("touchModel"), value.isObject {
+                model = value
+            }
+            js.exception = nil
+        }
+        let profile = UserDefaults.standard.string(forKey: profileKey)
+        model?.invokeMethod("restore", withArguments: [profile ?? "[]"])
+        adaptive.isEnabled = model != nil
+        adaptive.isOn = model != nil && (UserDefaults.standard.object(forKey: enabledKey) as? Bool ?? true)
+        adaptive.accessibilityLabel = "自适应触控"
+        adaptive.addTarget(self, action: #selector(toggleTouch), for: .valueChanged)
+        adaptiveLabel.text = "自适应触控"
+        adaptiveLabel.font = .systemFont(ofSize: 15)
+        adaptiveLabel.adjustsFontSizeToFitWidth = true
+        resetTouch.setTitle("重置", for: .normal)
+        resetTouch.accessibilityLabel = "重置触控学习"
+        resetTouch.isEnabled = profile != nil
+        resetTouch.addTarget(self, action: #selector(resetProfile), for: .touchUpInside)
+        for control: UIView in [adaptiveLabel, adaptive, resetTouch] {
+            control.isHidden = true
+            surface.addSubview(control)
+        }
         rebuild()
     }
     private func rebuild() {
         keys.flatMap { $0 }.forEach { $0.removeFromSuperview() }
         let rows = page.rows(globe: needsInputModeSwitchKey)
         keys = rows.map { row in row.map { k in
-            let b = UIButton(type: .system)
+            let letter = page == .pinyin && k.count == 1 && k.first?.isLetter == true
+            let b: UIButton = letter ? LetterKey(type: .system) : UIButton(type: .system)
             b.accessibilityIdentifier = k
             b.layer.cornerRadius = 9
             b.layer.cornerCurve = .continuous
@@ -268,6 +391,11 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
     }
     @objc private func toggleChoices() {
         expanded.toggle()
+        if expanded {
+            timer?.invalidate()
+            timer = nil
+        }
+        configureTouch()
         updateTouchLabel()
         bar.contentOffset = .zero
         view.setNeedsLayout()
@@ -290,21 +418,22 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
         let top = layout.header
         let center = layout.center
         let lift = top/2 - center
-        let controls = expanded && phone && !compact && h >= 170 && w >= 300
-        let footer: CGFloat = controls ? 126 : 82
+        let controls = expanded && phone && !compact && h >= 178 && w >= 300
+        let diagnostics = expanded && h >= (controls ? 214 : 170)
+        let footer: CGFloat = (controls ? 44 : 0) + (diagnostics ? 36 : 0) + 90
         let available = expanded ? max(1, h-footer) : top
         more.frame = layout.actionFrame(width: w, expanded: expanded, available: available)
-        let arrowY = expanded ? min(available / 2, 22) : center
-        chevron.frame = CGRect(x: 0, y: snap(arrowY-11), width: more.bounds.width, height: 22)
+        let arrowY = more.bounds.midY
+        chevron.frame = CGRect(x: 0, y: snap(arrowY-14), width: more.bounds.width, height: 28)
         chevron.image = UIImage(systemName: expanded ? "chevron.up" : "chevron.down",
-            withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .medium))
+            withConfiguration: UIImage.SymbolConfiguration(pointSize: 19, weight: .semibold))
         more.accessibilityLabel = expanded ? "收起候选" : "展开候选"
         divider.frame = CGRect(x: more.frame.minX, y: snap(expanded ? max(0, arrowY-17) : layout.dividerY),
                                width: 1, height: expanded ? min(34, available) : layout.divider)
         pullDown.isEnabled = !expanded
         stepper.isHidden = !controls
         presets.isHidden = !controls
-        dimensions.isHidden = !expanded
+        dimensions.isHidden = !diagnostics
         if expanded {
             let start = h - footer
             if controls {
@@ -322,9 +451,15 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
             let rootSize = "\(Int(root.width.rounded())) × \(Int(root.height.rounded()))"
             let content = "\(Int(w.rounded())) × \(Int(h.rounded()))"
             let safe = "安全区 上 \(Int(area.top.rounded())) / 下 \(Int(area.bottom.rounded()))"
-            dimensions.frame = CGRect(x: 14, y: h-82, width: w-28, height: 35)
+            dimensions.frame = CGRect(x: 14, y: h-126, width: w-28, height: 35)
             dimensions.text = "\(source)　根视图 \(rootSize)　内容 \(content) pt\n\(safe) pt"
         }
+        adaptiveLabel.isHidden = !expanded
+        adaptive.isHidden = !expanded
+        resetTouch.isHidden = !expanded
+        adaptiveLabel.frame = CGRect(x: 14, y: h-90, width: max(1, w-146), height: 44)
+        resetTouch.frame = CGRect(x: w-128, y: h-90, width: 56, height: 44)
+        adaptive.frame = CGRect(x: w-66, y: h-84, width: 51, height: 31)
         touchLabel.isHidden = !expanded
         touchSwitch.isHidden = !expanded
         testFeedback.isHidden = !expanded
@@ -469,6 +604,7 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
     private func refresh() {
         updateMarkedPreview()
         expanded = false
+        configureTouch()
         choices.forEach { $0.removeFromSuperview() }
         choices.removeAll(keepingCapacity: true)
         paint()
@@ -492,6 +628,7 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
                     return
                 }
                 _ = self.js.objectForKeyedSubscript("recordPick")?.call(withArguments:[self.raw,word,n])
+                self.confirmTouches(n)
                 self.raw.removeFirst(n)
                 self.accept(word)
                 self.refresh()
@@ -506,12 +643,14 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
         guard !raw.isEmpty else { return }
         let word = call("first")?.toString() ?? raw.lowercased()
         _ = js.objectForKeyedSubscript("recordPick")?.call(withArguments:[raw,word,raw.count])
+        confirmTouches(raw.count)
         raw = ""
         accept(word)
     }
     @discardableResult
     private func erase() -> Bool {
         if raw.isEmpty {
+            model?.invokeMethod("clear", withArguments: [])
             let proxy = textDocumentProxy
             let selected = !(proxy.selectedText ?? "").isEmpty
             // Some host apps omit context. Fall back to hasText only if it is unavailable.
@@ -527,6 +666,9 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
         } else {
             tapFeedback()
             _ = call("cancelLearning")
+            if adaptive.isOn {
+                model?.invokeMethod("erase", withArguments: [raw.count, ProcessInfo.processInfo.systemUptime])
+            }
             raw.removeLast()
         }
         refresh()
@@ -540,6 +682,7 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
         if let next = page.destination(k) {
             timer?.invalidate()
             timer = nil
+            model?.invokeMethod("clear", withArguments: [])
             page = next
             mode = 0
             held = false
@@ -592,6 +735,7 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
         if let id = markedDocument, id != textDocumentProxy.documentIdentifier {
             markedDocument = nil
             markedPreview = ""
+            model?.invokeMethod("clear", withArguments: [])
             raw = ""
             _ = call("cancelLearning")
             refresh()
@@ -600,6 +744,7 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         feedback = nil
+        model?.invokeMethod("clear", withArguments: [])
         timer?.invalidate()
         timer = nil
         held = false

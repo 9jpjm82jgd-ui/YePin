@@ -73,3 +73,5 @@ assert.equal(ctx.display('pofaN'),'po’fang')
 assert.deepEqual(Array.from(ctx.decode('pofaN')),Array.from(ctx.decode('pofang')))
 assert.equal(ctx.tokenCuts(0,'21',[1,3],false),null)
 console.log('combo lookup passed')
+
+require('./scripts/TestTouch.cjs')

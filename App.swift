@@ -19,6 +19,7 @@ struct LeafApp: App {
                     }
                     Section("键盘设置") {
                         Text("轻点候选栏最右侧或在候选栏向下轻扫，展开键盘设置。iOS 26 及以上的 iPhone 竖屏首次使用默认 238 pt。可选「系统」自动调节，或用 − / + 微调。")
+                        Text("自适应触控会根据拼音和落点微调字母边缘的判定。展开候选栏可关闭或重置，重置不影响手动记词。")
                         Text("按键震动默认开启。展开后点「试震」测试，也可以关闭震动。长按退格时，每次删除都会请求轻震。")
                         Button("测试主应用震动") {
                             UIImpactFeedbackGenerator(style: .light).impactOccurred()
