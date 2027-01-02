@@ -127,6 +127,20 @@ struct KeyboardMetrics {
         return (start / scale, ((y + key - adjustment) * scale).rounded() / scale - start / scale)
     }
 
+    // Neighbours share one boundary at the middle of the visible gap.
+    // Use snapped cap frames so no rounding error leaves a dead strip.
+    static func hitFrames(_ caps: [[CGRect]], width: CGFloat, height: CGFloat) -> [[CGRect]] {
+        return caps.enumerated().map { i, row in
+            let top = i == 0 ? row[0].minY : (caps[i-1][0].maxY + row[0].minY) / 2
+            let bottom = i+1 == caps.count ? height : (row[0].maxY + caps[i+1][0].minY) / 2
+            return row.enumerated().map { j, cap in
+                let left = j == 0 ? 0 : (row[j-1].maxX + cap.minX) / 2
+                let right = j+1 == row.count ? width : (cap.maxX + row[j+1].minX) / 2
+                return CGRect(x: left, y: top, width: right-left, height: bottom-top)
+            }
+        }
+    }
+
     func actionFrame(width: CGFloat, expanded: Bool, available: CGFloat) -> CGRect {
         let target = min(width / 3, 46)
         return CGRect(x: width-target, y: 0, width: target,

@@ -115,6 +115,37 @@ enum GeometryChecks {
                 let sizes = page == .pinyin ? [10, 9, 9] : [10, 10, 8]
                 precondition(rows.map { $0.count } == sizes + [globe ? 5 : 4])
                 for width in [CGFloat(320), 375, 390, 402, 430, 852] {
+                    for scale in [CGFloat(2), CGFloat(3)] {
+                        for height in [CGFloat(156), 238, 250] {
+                            let m = KeyboardMetrics(height: height, compact: height < 200, rounded: true)
+                            var caps = [[CGRect]]()
+                            for (r, row) in rows.enumerated() {
+                                let frame = m.row(r, scale: scale)
+                                let line: [CGRect] = row.indices.map { j in
+                                    let key = page.column(j, row: r, count: row.count, width: width)
+                                    let left = (key.x * scale).rounded() / scale
+                                    let right = ((key.x + key.width) * scale).rounded() / scale
+                                    return CGRect(x: left, y: frame.y, width: right-left, height: frame.height)
+                                }
+                                caps.append(line)
+                            }
+                            let hits = KeyboardMetrics.hitFrames(caps, width: width, height: height)
+                            var y = caps[0][0].minY
+                            for (r, row) in hits.enumerated() {
+                                var x: CGFloat = 0
+                                for (j, rect) in row.enumerated() {
+                                    precondition(abs(rect.minX-x) < 0.001 && abs(rect.minY-y) < 0.001)
+                                    precondition(rect.maxY == row[0].maxY)
+                                    let cap = caps[r][j]
+                                    precondition(rect.contains(CGPoint(x: cap.midX, y: cap.midY)))
+                                    x = rect.maxX
+                                }
+                                precondition(abs(x-width) < 0.001)
+                                y = row[0].maxY
+                            }
+                            precondition(abs(y-height) < 0.001)
+                        }
+                    }
                     for (r, row) in rows.enumerated() {
                         var end: CGFloat = 0
                         for j in row.indices {

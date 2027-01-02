@@ -15,9 +15,44 @@ private final class DisclosureButton: UIButton {
     }
 }
 
+private class KeyCap: UIButton {
+    var hitArea: CGRect = .null
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        (hitArea.isNull ? bounds : hitArea).contains(point)
+    }
+
+    // A separate background layer stays below the title, icon and space badge.
+    private lazy var shade: CALayer = {
+        let overlay = CALayer()
+        overlay.backgroundColor = UIColor.black.withAlphaComponent(0.23).cgColor
+        overlay.isHidden = true
+        layer.insertSublayer(overlay, at: 0)
+        return overlay
+    }()
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        shade.frame = bounds
+        shade.cornerRadius = layer.cornerRadius
+        shade.cornerCurve = layer.cornerCurve
+        CATransaction.commit()
+    }
+
+    override var isHighlighted: Bool {
+        didSet {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            shade.isHidden = !isHighlighted
+            CATransaction.commit()
+        }
+    }
+}
+
 /// Route only direct touches on letters and gaps. Other controls, VoiceOver
 /// and the expanded candidate list retain their normal UIKit event handling.
-private final class LetterKey: UIButton {}
+private final class LetterKey: KeyCap {}
 
 private final class KeyboardSurface: UIView {
     var onTap: ((CGPoint, TimeInterval) -> LetterKey?)?
@@ -31,7 +66,9 @@ private final class KeyboardSurface: UIView {
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         for touch in touches.sorted(by: { $0.timestamp < $1.timestamp }) {
-            guard let key = onTap?(touch.location(in: self), touch.timestamp) else { continue }
+            let point = touch.location(in: self)
+            guard let fallback = super.hitTest(point, with: event) as? LetterKey else { continue }
+            let key = onTap?(point, touch.timestamp) ?? fallback
             heldKeys[touch] = key
             key.isHighlighted = true
             key.sendActions(for: .touchDown)
@@ -222,7 +259,7 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
     private let badge = UILabel()
     private var expanded = false
     private var choices = [UIButton]()
-    private var keys = [[UIButton]]()
+    private var keys = [[KeyCap]]()
     private var raw = ""
     private var mode = 0
     private var held = false
@@ -350,7 +387,8 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
         let rows = page.rows(globe: needsInputModeSwitchKey)
         keys = rows.map { row in row.map { k in
             let letter = page == .pinyin && k.count == 1 && k.first?.isLetter == true
-            let b: UIButton = letter ? LetterKey(type: .system) : UIButton(type: .system)
+            let b: KeyCap = letter ? LetterKey(type: .custom) : KeyCap(type: .custom)
+            b.adjustsImageWhenHighlighted = false
             b.accessibilityIdentifier = k
             b.layer.cornerRadius = 9
             b.layer.cornerCurve = .continuous
@@ -518,6 +556,12 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
                 }
             }
         }
+        let hits = KeyboardMetrics.hitFrames(keys.map { $0.map { $0.frame } }, width: w, height: h)
+        for (r, row) in keys.enumerated() {
+            for (j, key) in row.enumerated() {
+                key.hitArea = key.convert(hits[r][j], from: surface)
+            }
+        }
     }
 
     private func paint() {
@@ -540,6 +584,7 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
                 ? (dark ? UIColor(red:0.19,green:0.34,blue:0.26,alpha:1) : UIColor(red:0.83,green:0.93,blue:0.85,alpha:1))
                 : (dark ? UIColor(white:0.31,alpha:1) : .white)
             b.setTitleColor(.label,for:.normal)
+            b.setTitleColor(.label,for:.highlighted)
             if let icon = icons[k] {
                 let config = UIImage.SymbolConfiguration(pointSize: 15, weight: .regular)
                 b.setImage(UIImage(systemName: icon, withConfiguration: config), for: .normal)
