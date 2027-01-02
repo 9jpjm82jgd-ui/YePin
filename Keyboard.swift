@@ -536,7 +536,7 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
                 if k == "⇧" && mode == 2 { label = "⇪" }
             }
             let active = k == "⇧" && combo
-            b.backgroundColor = active ? .systemGreen : (green && combo)
+            b.backgroundColor = active ? .systemGreen : green
                 ? (dark ? UIColor(red:0.19,green:0.34,blue:0.26,alpha:1) : UIColor(red:0.83,green:0.93,blue:0.85,alpha:1))
                 : (dark ? UIColor(white:0.31,alpha:1) : .white)
             b.setTitleColor(.label,for:.normal)
