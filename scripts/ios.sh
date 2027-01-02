@@ -5,6 +5,8 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 xcrun swiftc KeyboardMetrics.swift scripts/TestKeyboardMetrics.swift -o "$work/test-metrics"
 "$work/test-metrics"
+xcrun swift scripts/TestTouchBridge.swift
+if [[ "${CI:-}" == true ]]; then bash scripts/test-ui.sh; fi
 mkdir -p out "$work/Payload"
 xcodebuild -version
 xcodebuild -project Leaf.xcodeproj -target Leaf -configuration Release -sdk iphoneos \
@@ -19,6 +21,7 @@ test -s "$ext/LeafKeyboard"
 plutil -lint "$app/Info.plist" "$ext/Info.plist"
 test "$(plutil -extract NSExtension.NSExtensionPointIdentifier raw "$ext/Info.plist")" = com.apple.keyboard-service
 cmp engine.js "$ext/engine.js"
+cmp touch.js "$ext/touch.js"
 cmp lex.js "$ext/lex.js"
 for bin in "$app/Leaf" "$ext/LeafKeyboard"; do xcrun lipo "$bin" -verify_arch arm64; done
 ditto "$app" "$work/Payload/Leaf.app"
@@ -30,8 +33,8 @@ import sys
 import zipfile
 
 payload, out = map(Path, sys.argv[1:])
-ipa = out / "YP16.ipa"
-bundle = out / "YePin-1.0.16-Store.zip"
+ipa = out / "YP18.ipa"
+bundle = out / "YePin-1.0.18-Store.zip"
 
 def entries(folder):
     yield folder
@@ -63,8 +66,8 @@ with zipfile.ZipFile(bundle, "w", zipfile.ZIP_DEFLATED, allowZip64=False, compre
 PY
 (
   cd out
-  unzip -tq YP16.ipa
-  unzip -tq YePin-1.0.16-Store.zip
-  unzip -p YePin-1.0.16-Store.zip YP16.ipa | cmp - YP16.ipa
-  shasum -a 256 YP16.ipa YePin-1.0.16-Store.zip > SHA256SUMS.txt
+  unzip -tq YP18.ipa
+  unzip -tq YePin-1.0.18-Store.zip
+  unzip -p YePin-1.0.18-Store.zip YP18.ipa | cmp - YP18.ipa
+  shasum -a 256 YP18.ipa YePin-1.0.18-Store.zip > SHA256SUMS.txt
 )

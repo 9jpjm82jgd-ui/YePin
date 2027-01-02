@@ -96,7 +96,7 @@ struct KeyboardMetrics {
 
     init(height: CGFloat, compact: Bool, rounded: Bool) {
         let h = max(100, height)
-        let minimum: CGFloat = compact ? 30 : (rounded ? 33 : 42)
+        let minimum: CGFloat = compact ? 34 : (rounded ? 33 : 42)
         let maximum: CGFloat = compact ? 41 : 53
         let nominalGrid: CGFloat = compact ? 154 : 201
         header = min(h * 0.26, max(minimum, min(maximum, h - nominalGrid)))
@@ -112,7 +112,7 @@ struct KeyboardMetrics {
         let minimumGap: CGFloat = compact ? 4 : 8
         let normalGap = min(grid * 0.055, preferredGap, max(minimumGap, (grid - 4 * preferredKey) / 3))
         key = (grid - 3 * normalGap) / 4
-        // At 238 pt the extension stops 4 pt above the reference key edge.
+        // At a grid height of 201 pt the last key ends 4 pt above the reference edge.
         // Keep the first three rows at 54 pt pitch. Share the remaining
         // shortfall between the last gap and last cap, within our own bounds.
         let deficit = rounded && !compact ? max(0, min(205-grid, grid-197)) : 0
@@ -127,9 +127,34 @@ struct KeyboardMetrics {
         return (start / scale, ((y + key - adjustment) * scale).rounded() / scale - start / scale)
     }
 
+    // Neighbours share one boundary at the middle of the visible gap.
+    // Use snapped cap frames so no rounding error leaves a dead strip.
+    static func hitFrames(_ caps: [[CGRect]], width: CGFloat, height: CGFloat) -> [[CGRect]] {
+        return caps.enumerated().map { i, row in
+            let top = i == 0 ? row[0].minY : (caps[i-1][0].maxY + row[0].minY) / 2
+            let bottom = i+1 == caps.count ? height : (row[0].maxY + caps[i+1][0].minY) / 2
+            return row.enumerated().map { j, cap in
+                let left = j == 0 ? 0 : (row[j-1].maxX + cap.minX) / 2
+                let right = j+1 == row.count ? width : (cap.maxX + row[j+1].minX) / 2
+                return CGRect(x: left, y: top, width: right-left, height: bottom-top)
+            }
+        }
+    }
+
+    // Choose by upper boundaries only. Adjacent fractional frames can differ
+    // by an ulp after conversion to local coordinates.
+    static func hitIndex(_ point: CGPoint, in cells: [[CGRect]]) -> (row: Int, column: Int)? {
+        guard let first = cells.first?.first, let last = cells.last?.last,
+              point.x >= 0, point.y >= first.minY,
+              point.y < last.maxY else { return nil }
+        guard let r = cells.firstIndex(where: { point.y < ($0.first?.maxY ?? 0) }),
+              let c = cells[r].firstIndex(where: { point.x < $0.maxX }) else { return nil }
+        return (r, c)
+    }
+
     func actionFrame(width: CGFloat, expanded: Bool, available: CGFloat) -> CGRect {
-        let target = min(width / 3, 54)
+        let target = min(width / 3, 46)
         return CGRect(x: width-target, y: 0, width: target,
-                      height: expanded ? min(available, max(64, header)) : header)
+                      height: expanded ? available : header)
     }
 }

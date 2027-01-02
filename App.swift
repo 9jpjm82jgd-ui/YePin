@@ -19,6 +19,7 @@ struct LeafApp: App {
                     }
                     Section("键盘设置") {
                         Text("轻点候选栏最右侧或在候选栏向下轻扫，展开键盘设置。iOS 26 及以上的 iPhone 竖屏首次使用默认 238 pt。可选「系统」自动调节，或用 − / + 微调。")
+                        Text("自适应触控会根据拼音和落点微调字母边缘的判定。展开候选栏可关闭或重置，重置不影响手动记词。")
                         Text("按键震动默认开启。展开后点「试震」测试，也可以关闭震动。长按退格时，每次删除都会请求轻震。")
                         Button("测试主应用震动") {
                             UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -27,11 +28,11 @@ struct LeafApp: App {
                         Label("长按地球键，选择系统「表情符号」。", systemImage: "globe")
                     }
                     Section("组合输入") {
-                        Text("绿色键是元音。点 ⇧ 组合一次，按住可连续组合，双击锁定。‹a› 等标记代表多个可能的韵母。横滑候选栏查看更多结果。")
+                        Text("绿色键是元音。拼音在输入框内实时显示，按空格确认首选。点 ⇧ 组合一次，按住可连续组合，双击锁定。‹a› 等标记代表多个可能的韵母。横滑候选栏查看更多结果。")
                         Text("普通模式点 ，输入逗号。组合模式同一位置输入句号。长按退格可连续删除。")
                     }
                     Section("关于") {
-                        Text("1.0.16 Alpha · 使用雾凇拼音、清华大学开放中文词库等数据。")
+                        Text("1.0.18 Alpha · 使用雾凇拼音、清华大学开放中文词库等数据。")
                         Text((try? String(contentsOf: Bundle.main.url(forResource: "Notices", withExtension: "txt") ?? URL(fileURLWithPath: "/"), encoding: .utf8)) ?? "").font(.caption)
                     }
                 }.navigationTitle("叶拼")

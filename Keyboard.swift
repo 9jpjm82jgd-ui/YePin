@@ -1,17 +1,249 @@
 import UIKit
 import JavaScriptCore
 
-/// A drag that starts on the disclosure button can drift slightly without
-/// cancelling. Never claim a new touch from the candidate strip or top row.
+/// The entire reserved column responds on contact, including the clear
+/// margins around the glyph. Keep accessibility activation on the same path.
 private final class DisclosureButton: UIButton {
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
-        if isTracking { return bounds.insetBy(dx: -10, dy: -10).contains(point) }
-        return super.point(inside: point, with: event)
+        bounds.contains(point)
+    }
+
+    override func accessibilityActivate() -> Bool {
+        guard isEnabled else { return false }
+        sendActions(for: .touchDown)
+        return true
     }
 }
 
-final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate {
-    private let surface = UIView()
+// Start tracking immediately so a delayed touch cannot pick the next list
+// after the user types another letter. Keep horizontal and vertical scrolling.
+private final class CandidateBar: UIScrollView {
+    override func touchesShouldCancel(in view: UIView) -> Bool {
+        view is CandidateButton || super.touchesShouldCancel(in: view)
+    }
+}
+
+private final class CandidateButton: UIButton {
+    var lift: CGFloat = 0 {
+        didSet { if lift != oldValue { setNeedsLayout() } }
+    }
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        titleLabel?.center.y = bounds.midY - lift
+    }
+}
+
+private class KeyCap: UIButton {
+    override func accessibilityActivate() -> Bool {
+        guard accessibilityIdentifier != "地球" else { return super.accessibilityActivate() }
+        guard isEnabled, !isHidden else { return false }
+        sendActions(for: .touchDown)
+        sendActions(for: .touchUpInside)
+        return true
+    }
+
+    // The UIButton fills its entire cell. Only the drawn cap is inset.
+    var capFrame = CGRect.zero
+    private var face: CGRect { capFrame.offsetBy(dx: -frame.minX, dy: -frame.minY) }
+    // Keep functional symbols above the cap layers regardless of UIButton's
+    // internal subview order. The icon never intercepts the touch.
+    private var glyph: UIImageView?
+    func showGlyph(_ name: String, fallback: String) {
+        let symbol = UIImage(systemName: name, withConfiguration:
+            UIImage.SymbolConfiguration(pointSize: 15, weight: .regular))
+        guard let symbol else {
+            glyph?.isHidden = true
+            setTitle(fallback, for: .normal)
+            return
+        }
+        setTitle(nil, for: .normal)
+        let image = glyph ?? UIImageView()
+        if glyph == nil {
+            image.contentMode = .center
+            image.isUserInteractionEnabled = false
+            image.isAccessibilityElement = false
+            addSubview(image)
+            glyph = image
+        }
+        image.image = symbol.withRenderingMode(.alwaysTemplate)
+        image.tintColor = tintColor
+        image.isHidden = false
+        image.frame = face
+        bringSubviewToFront(image)
+    }
+
+    private lazy var fill: CALayer = {
+        let layer = CALayer()
+        layer.cornerCurve = .continuous
+        self.layer.insertSublayer(layer, at: 0)
+        return layer
+    }()
+    var capColor: UIColor = .clear {
+        didSet {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            fill.backgroundColor = capColor.resolvedColor(with: traitCollection).cgColor
+            CATransaction.commit()
+        }
+    }
+
+    func place(in cell: CGRect, radius: CGFloat) {
+        frame = cell
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        fill.frame = face
+        glyph?.frame = face
+        fill.cornerRadius = radius
+        shade.frame = fill.bounds
+        shade.cornerRadius = radius
+        shade.cornerCurve = .continuous
+        CATransaction.commit()
+        setNeedsLayout()
+    }
+
+    override func contentRect(forBounds bounds: CGRect) -> CGRect {
+        capFrame.isEmpty ? bounds : face
+    }
+
+    // A separate background layer stays below the title, icon and space badge.
+    private lazy var shade: CALayer = {
+        let overlay = CALayer()
+        overlay.backgroundColor = UIColor.black.withAlphaComponent(0.23).cgColor
+        overlay.isHidden = true
+        fill.addSublayer(overlay)
+        return overlay
+    }()
+
+    override var isHighlighted: Bool {
+        didSet {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            shade.isHidden = !isHighlighted
+            CATransaction.commit()
+        }
+    }
+}
+
+/// Route only direct touches on letters and gaps. Other controls, VoiceOver
+/// and the expanded candidate list retain their normal UIKit event handling.
+private final class LetterKey: KeyCap {}
+
+private final class KeyboardSurface: UIView {
+    var cells = [[KeyCap]]() {
+        didSet { frames = cells.map { $0.map { $0.frame } } }
+    }
+    private var frames = [[CGRect]]()
+
+    private func key(at point: CGPoint) -> KeyCap? {
+        guard bounds.contains(point),
+              let index = KeyboardMetrics.hitIndex(point, in: frames) else { return nil }
+        let key = cells[index.row][index.column]
+        return key.isHidden ? nil : key
+    }
+
+    var onTap: ((CGPoint, TimeInterval) -> LetterKey?)?
+    private var heldKeys = [ObjectIdentifier: LetterKey]()
+
+    func releaseLetters() {
+        for key in heldKeys.values { key.isHighlighted = false }
+        heldKeys.removeAll(keepingCapacity: true)
+    }
+
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        guard isUserInteractionEnabled, !isHidden, alpha > 0.01,
+              let target = key(at: point) else { return super.hitTest(point, with: event) }
+        if target is LetterKey, !UIAccessibility.isVoiceOverRunning { return self }
+        return target
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        for touch in touches.sorted(by: { $0.timestamp < $1.timestamp }) {
+            let point = touch.location(in: self)
+            guard let fallback = self.key(at: point) as? LetterKey else { continue }
+            let key = onTap?(point, touch.timestamp) ?? fallback
+            heldKeys[ObjectIdentifier(touch)] = key
+            key.isHighlighted = true
+            key.sendActions(for: .touchDown)
+        }
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        for touch in touches {
+            if let key = heldKeys.removeValue(forKey: ObjectIdentifier(touch)), !heldKeys.values.contains(key) {
+                key.isHighlighted = false
+            }
+        }
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        touchesEnded(touches, with: event)
+    }
+}
+
+class KeyboardViewController: UIInputViewController, UIGestureRecognizerDelegate, UIScrollViewDelegate {
+    private let surface = KeyboardSurface()
+    private var model: JSValue?
+    private let adaptive = UISwitch()
+    private let adaptiveLabel = UILabel()
+    private let resetTouch = UIButton(type: .system)
+    private let profileKey = "leaf.touchProfile.v1"
+    private let enabledKey = "leaf.adaptiveTouch.v1"
+
+    private func configureTouch() {
+        surface.onTap = nil
+        if adaptive.isOn, model != nil, !expanded, page == .pinyin {
+            surface.onTap = { [weak self] point, time in self?.letter(at: point, time: time) }
+        }
+    }
+
+    @objc private func toggleTouch() {
+        UserDefaults.standard.set(adaptive.isOn, forKey: enabledKey)
+        model?.invokeMethod("clear", withArguments: [])
+        configureTouch()
+    }
+
+    @objc private func resetProfile() {
+        UserDefaults.standard.removeObject(forKey: profileKey)
+        model?.invokeMethod("restore", withArguments: ["[]"])
+        resetTouch.isEnabled = false
+    }
+
+    private func confirmTouches(_ count: Int) {
+        guard adaptive.isOn, count > 0,
+              let result = model?.invokeMethod("confirm", withArguments: [raw, count]),
+              result.isString, let json = result.toString(), !json.isEmpty else { return }
+        UserDefaults.standard.set(json, forKey: profileKey)
+        resetTouch.isEnabled = true
+    }
+
+    private func letter(at point: CGPoint, time: TimeInterval) -> LetterKey? {
+        syncDocument()
+        guard !expanded, page == .pinyin, !UIAccessibility.isVoiceOverRunning,
+              let first = keys.first, first.count == 10, keys.count == 4,
+              point.y >= first[0].frame.minY, point.y < keys[3][0].frame.minY else { return nil }
+        let dx = first[1].capFrame.midX - first[0].capFrame.midX
+        let dy = keys[1][0].capFrame.midY - first[0].capFrame.midY
+        guard dx > 0, dy > 0 else { return nil }
+        var nearby = [[Any]]()
+        var fallback: LetterKey?
+        for row in keys.prefix(3) {
+            for case let key as LetterKey in row {
+                guard !key.isHidden, let name = key.accessibilityIdentifier else { continue }
+                let x = (point.x - key.capFrame.midX) / dx
+                let y = (point.y - key.capFrame.midY) / dy
+                if key.frame.contains(point) { fallback = key }
+                if abs(x) <= 0.68 && abs(y) <= 0.68 {
+                    nearby.append([name, Double(x), Double(y)])
+                }
+            }
+        }
+        guard !nearby.isEmpty else { return fallback }
+        if raw.count >= 36 { commit() }
+        let args: [Any] = [nearby, raw, combo, compact, time]
+        guard let name = model?.invokeMethod("pick", withArguments: args)?.toString() else { return fallback }
+        return keys.joined().first { $0.accessibilityIdentifier == name } as? LetterKey ?? fallback
+    }
+
     private let stepper = UIStepper()
     private let presets = UISegmentedControl(items: ["系统", "238 pt", "250 pt"])
     private let heightKey = "leaf.portraitHeight.v2"
@@ -57,6 +289,7 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        syncDocument()
         let saved = UserDefaults.standard.object(forKey: heightKey) as? Int
         sizing = KeyboardHeight(saved: saved, rounded: rounded)
         applyHeight()
@@ -112,15 +345,19 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
     private let firstBackground = UIView()
     private var markedDocument: UUID?
     private var markedPreview = ""
-    private let bar = UIScrollView()
+    private var activeDocument: UUID?
+    private let bar = CandidateBar()
     private let more = DisclosureButton(type: .custom)
     private let chevron = UIImageView()
     private lazy var pullDown = UISwipeGestureRecognizer(target: self, action: #selector(expandBySwipe))
     private let divider = UIView()
     private let badge = UILabel()
     private var expanded = false
-    private var choices = [UIButton]()
-    private var keys = [[UIButton]]()
+    private var choices = [CandidateButton]()
+    private var candidates = [(word: String, count: Int)]()
+    private var choicePool = [CandidateButton]()
+    private let initialChoices = 24
+    private var keys = [[KeyCap]]()
     private var raw = ""
     private var mode = 0
     private var held = false
@@ -167,6 +404,8 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
         firstBackground.isUserInteractionEnabled = false
         firstBackground.isHidden = true
         bar.addSubview(firstBackground)
+        bar.delegate = self
+        bar.delaysContentTouches = false
         bar.contentInsetAdjustmentBehavior = .never
         bar.showsHorizontalScrollIndicator = false
         bar.isDirectionalLockEnabled = true
@@ -190,8 +429,7 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
         testFeedback.addTarget(self, action: #selector(tapFeedback), for: .touchDown)
         testFeedback.isHidden = true
         surface.addSubview(testFeedback)
-        more.addTarget(self, action: #selector(tapFeedback), for: .touchDown)
-        more.addTarget(self, action: #selector(toggleChoices), for: .touchUpInside)
+        more.addTarget(self, action: #selector(toggleChoices), for: .touchDown)
         chevron.tintColor = .label
         chevron.contentMode = .center
         chevron.isUserInteractionEnabled = false
@@ -217,16 +455,43 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
         if ready, let saved = UserDefaults.standard.string(forKey:"leaf.manual.v1") {
             _ = js.objectForKeyedSubscript("restorePersonal")?.call(withArguments:[saved])
         }
+        if ready, let url = Bundle.main.url(forResource: "touch", withExtension: "js"),
+           let code = try? String(contentsOf: url, encoding: .utf8) {
+            js.evaluateScript(code)
+            if js.exception == nil, let value = js.objectForKeyedSubscript("touchModel"), value.isObject {
+                model = value
+            }
+            js.exception = nil
+        }
+        let profile = UserDefaults.standard.string(forKey: profileKey)
+        model?.invokeMethod("restore", withArguments: [profile ?? "[]"])
+        adaptive.isEnabled = model != nil
+        adaptive.isOn = model != nil && (UserDefaults.standard.object(forKey: enabledKey) as? Bool ?? true)
+        adaptive.accessibilityLabel = "自适应触控"
+        adaptive.addTarget(self, action: #selector(toggleTouch), for: .valueChanged)
+        adaptiveLabel.text = "自适应触控"
+        adaptiveLabel.font = .systemFont(ofSize: 15)
+        adaptiveLabel.adjustsFontSizeToFitWidth = true
+        resetTouch.setTitle("重置", for: .normal)
+        resetTouch.accessibilityLabel = "重置触控学习"
+        resetTouch.isEnabled = profile != nil
+        resetTouch.addTarget(self, action: #selector(resetProfile), for: .touchUpInside)
+        for control: UIView in [adaptiveLabel, adaptive, resetTouch] {
+            control.isHidden = true
+            surface.addSubview(control)
+        }
         rebuild()
     }
     private func rebuild() {
+        surface.releaseLetters()
+        lastPaint = nil
+        surface.cells = []
         keys.flatMap { $0 }.forEach { $0.removeFromSuperview() }
         let rows = page.rows(globe: needsInputModeSwitchKey)
         keys = rows.map { row in row.map { k in
-            let b = UIButton(type: .system)
+            let letter = page == .pinyin && k.count == 1 && k.first?.isLetter == true
+            let b: KeyCap = letter ? LetterKey(type: .custom) : KeyCap(type: .custom)
             b.accessibilityIdentifier = k
-            b.layer.cornerRadius = 9
-            b.layer.cornerCurve = .continuous
             b.titleLabel?.adjustsFontSizeToFitWidth = true
             b.titleLabel?.font = .systemFont(ofSize: k.count > 1 ? 17 : 25)
             b.isExclusiveTouch = false
@@ -253,6 +518,8 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
         view.setNeedsLayout()
     }
     @objc private func confirmBeforeSwitch() {
+        stopDeleting()
+        syncDocument()
         if !raw.isEmpty { commit(); refresh() }
     }
 
@@ -263,11 +530,20 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
 
     @objc private func expandBySwipe() {
         guard !expanded else { return }
-        tapFeedback()
         toggleChoices()
     }
     @objc private func toggleChoices() {
+        syncDocument()
+        tapFeedback()
         expanded.toggle()
+        if expanded {
+            showChoices(upTo: candidates.count)
+            surface.releaseLetters()
+            held = false
+            paint()
+            stopDeleting()
+        }
+        configureTouch()
         updateTouchLabel()
         bar.contentOffset = .zero
         view.setNeedsLayout()
@@ -289,12 +565,14 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
         let layout = KeyboardMetrics(height: h, compact: compact, rounded: rounded)
         let top = layout.header
         let center = layout.center
-        let lift = top/2 - center
-        let controls = expanded && phone && !compact && h >= 170 && w >= 300
-        let footer: CGFloat = controls ? 126 : 82
+        let controls = expanded && phone && !compact && h >= 178 && w >= 300
+        let diagnostics = expanded && h >= (controls ? 214 : 170)
+        let footer: CGFloat = (controls ? 44 : 0) + (diagnostics ? 36 : 0) + 90
         let available = expanded ? max(1, h-footer) : top
         more.frame = layout.actionFrame(width: w, expanded: expanded, available: available)
-        let arrowY = expanded ? min(available / 2, 22) : center
+        surface.bringSubviewToFront(more)
+        // Keep the chevron in place when the candidates expand.
+        let arrowY = min(center, more.bounds.midY)
         chevron.frame = CGRect(x: 0, y: snap(arrowY-11), width: more.bounds.width, height: 22)
         chevron.image = UIImage(systemName: expanded ? "chevron.up" : "chevron.down",
             withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .medium))
@@ -304,7 +582,7 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
         pullDown.isEnabled = !expanded
         stepper.isHidden = !controls
         presets.isHidden = !controls
-        dimensions.isHidden = !expanded
+        dimensions.isHidden = !diagnostics
         if expanded {
             let start = h - footer
             if controls {
@@ -322,49 +600,28 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
             let rootSize = "\(Int(root.width.rounded())) × \(Int(root.height.rounded()))"
             let content = "\(Int(w.rounded())) × \(Int(h.rounded()))"
             let safe = "安全区 上 \(Int(area.top.rounded())) / 下 \(Int(area.bottom.rounded()))"
-            dimensions.frame = CGRect(x: 14, y: h-82, width: w-28, height: 35)
+            dimensions.frame = CGRect(x: 14, y: h-126, width: w-28, height: 35)
             dimensions.text = "\(source)　根视图 \(rootSize)　内容 \(content) pt\n\(safe) pt"
         }
+        adaptiveLabel.isHidden = !expanded
+        adaptive.isHidden = !expanded
+        resetTouch.isHidden = !expanded
+        adaptiveLabel.frame = CGRect(x: 14, y: h-90, width: max(1, w-146), height: 44)
+        resetTouch.frame = CGRect(x: w-128, y: h-90, width: 56, height: 44)
+        adaptive.frame = CGRect(x: w-66, y: h-84, width: 51, height: 31)
         touchLabel.isHidden = !expanded
         touchSwitch.isHidden = !expanded
         testFeedback.isHidden = !expanded
         touchLabel.frame = CGRect(x: 14, y: h-46, width: max(1, w-146), height: 44)
         testFeedback.frame = CGRect(x: w-128, y: h-46, width: 56, height: 44)
         touchSwitch.frame = CGRect(x: w-66, y: h-40, width: 51, height: 31)
-        bar.frame = CGRect(x: 0, y: 0, width: more.frame.minX, height: available)
-        bar.alwaysBounceHorizontal = !expanded
-        bar.alwaysBounceVertical = expanded
-        bar.showsVerticalScrollIndicator = expanded
-        let cellH = expanded ? min(44, layout.pitch) : top
-        firstBackground.isHidden = true
-        var cx: CGFloat = 0
-        var cy: CGFloat = 0
-        for (index,b) in choices.enumerated() {
-            b.titleLabel?.font = .systemFont(ofSize: 19)
-            b.titleEdgeInsets = UIEdgeInsets(top: expanded ? 0 : -lift, left: 0, bottom: expanded ? 0 : lift, right: 0)
-            let title = (b.currentTitle ?? "") as NSString
-            let ink = title.size(withAttributes: [.font: b.titleLabel?.font ?? UIFont.systemFont(ofSize: 19)]).width
-            let slot = min(41 * scale, bar.bounds.width / 9)
-            let cw = min(bar.bounds.width, max(slot, ink + 18 * scale))
-            if expanded && cx + cw > bar.bounds.width && cx > 0 { cx = 0; cy += cellH }
-            b.frame = CGRect(x: cx, y: cy, width: cw, height: cellH)
-            if index == 0 && !raw.isEmpty {
-                firstBackground.isHidden = false
-                firstBackground.backgroundColor = traitCollection.userInterfaceStyle == .dark
-                    ? UIColor.white.withAlphaComponent(0.16) : UIColor.white.withAlphaComponent(0.76)
-                firstBackground.frame = CGRect(x: cx+6, y: expanded ? 3 : snap(layout.highlightY),
-                    width: max(1, cw-12), height: expanded ? cellH-6 : layout.highlight)
-            }
-            cx += cw
-        }
-        bar.contentSize = CGSize(width: expanded ? bar.bounds.width : cx, height: cy + cellH)
+        layoutCandidates(layout, available: available)
         for (r,row) in keys.enumerated() {
             for (j,b) in row.enumerated() {
                 b.isHidden = expanded
                 let (x, width) = page.column(j, row: r, count: row.count, width: w)
                 let rowFrame = layout.row(r, scale: pixels)
-                b.frame = CGRect(x: snap(x), y: rowFrame.y, width: snap(x+width)-snap(x), height: rowFrame.height)
-                b.layer.cornerRadius = min(8 * scale, b.bounds.height * 0.215)
+                b.capFrame = CGRect(x: snap(x), y: rowFrame.y, width: snap(x+width)-snap(x), height: rowFrame.height)
                 let k = b.accessibilityIdentifier
                 let size: CGFloat
                 if k == "拼音" { size = 14 }
@@ -372,18 +629,73 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
                 else if r == 3 { size = 18 }
                 else { size = min(page == .pinyin ? 24 : 22, layout.pitch * 0.57) }
                 b.titleLabel?.font = .systemFont(ofSize: size)
-                if b.accessibilityIdentifier == "空格" {
-                    badge.frame = CGRect(x: width-19, y: b.bounds.height-19, width: 17, height: 17)
+            }
+        }
+        let hits = KeyboardMetrics.hitFrames(keys.map { $0.map { $0.capFrame } }, width: w, height: h)
+        for (r, row) in keys.enumerated() {
+            for (j, key) in row.enumerated() {
+                key.place(in: hits[r][j], radius: min(7 * scale, key.capFrame.height * 0.20))
+                if key.accessibilityIdentifier == "空格" {
+                    let face = key.convert(key.capFrame, from: surface)
+                    badge.frame = CGRect(x: face.maxX-21, y: face.maxY-19, width: 17, height: 17)
                 }
             }
         }
+        surface.cells = expanded ? [] : keys
     }
+
+    private func layoutCandidates(_ layout: KeyboardMetrics, available: CGFloat) {
+        let top = layout.header
+        let scale = min(1.08, surface.bounds.width / 402)
+        let pixels = max(1, traitCollection.displayScale)
+        func snap(_ p: CGFloat) -> CGFloat { (p * pixels).rounded() / pixels }
+        UIView.performWithoutAnimation { [self] in
+            bar.frame = CGRect(x: 0, y: 0, width: more.frame.minX, height: available)
+            bar.alwaysBounceHorizontal = !expanded
+            bar.alwaysBounceVertical = expanded
+            bar.showsVerticalScrollIndicator = expanded
+            let cellH = expanded ? min(44, layout.pitch) : top
+            firstBackground.isHidden = raw.isEmpty || choices.isEmpty
+            var cx: CGFloat = 0
+            var cy: CGFloat = 0
+            for (index,b) in choices.enumerated() {
+                b.lift = expanded ? 0 : top / 2 - layout.center
+                let title = (b.currentTitle ?? "") as NSString
+                let ink = title.size(withAttributes: [.font: b.titleLabel?.font ?? UIFont.systemFont(ofSize: 19)]).width
+                let slot = min(41 * scale, bar.bounds.width / 8)
+                let cw = min(bar.bounds.width, max(slot, ink + 18 * scale))
+                if expanded && cx + cw > bar.bounds.width && cx > 0 { cx = 0; cy += cellH }
+                b.frame = CGRect(x: cx, y: cy, width: cw, height: cellH)
+                b.layoutIfNeeded()
+                if index == 0 && !raw.isEmpty {
+                    firstBackground.backgroundColor = traitCollection.userInterfaceStyle == .dark
+                        ? UIColor.white.withAlphaComponent(0.16) : UIColor.white.withAlphaComponent(0.76)
+                    firstBackground.frame = CGRect(x: cx+6, y: expanded ? 3 : snap(layout.highlightY),
+                        width: max(1, cw-12), height: expanded ? cellH-6 : layout.highlight)
+                }
+                cx += cw
+            }
+            bar.contentSize = CGSize(width: expanded ? bar.bounds.width : cx, height: cy + cellH)
+            bar.layoutIfNeeded()
+        }
+    }
+
+    private struct KeyAppearance: Equatable {
+        let dark, combo, locked, send, activeSend: Bool
+    }
+    private var lastPaint: KeyAppearance?
 
     private func paint() {
         let dark = traitCollection.userInterfaceStyle == .dark
+        let send = textDocumentProxy.returnKeyType == .send
+        let activeSend = send && (!raw.isEmpty || textDocumentProxy.hasText)
+        let state = KeyAppearance(dark: dark, combo: combo, locked: mode == 2,
+                                  send: send, activeSend: activeSend)
+        guard state != lastPaint else { return }
+        lastPaint = state
         // The host supplies the continuous material above and below the keys.
         let icons = ["地球":"globe", "⇧": mode == 2 ? "capslock.fill" : (combo ? "shift.fill" : "shift"),
-                     "⌫":"delete.left", "↵": textDocumentProxy.returnKeyType == .send ? "arrow.up" : "return"]
+                     "⌫":"delete.left", "↵": send ? "arrow.up" : "return"]
         let names = ["地球":"切换键盘","⇧":"组合","⌫":"删除","↵":"回车"]
         for b in keys.flatMap({$0}) {
             guard let k = b.accessibilityIdentifier else { continue }
@@ -395,20 +707,19 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
                 if k == "⇧" && mode == 2 { label = "⇪" }
             }
             let active = k == "⇧" && combo
-            b.backgroundColor = active ? .systemGreen : green
+            b.capColor = active ? .systemGreen : green
                 ? (dark ? UIColor(red:0.19,green:0.34,blue:0.26,alpha:1) : UIColor(red:0.83,green:0.93,blue:0.85,alpha:1))
                 : (dark ? UIColor(white:0.31,alpha:1) : .white)
             b.setTitleColor(.label,for:.normal)
+            b.setTitleColor(.label,for:.highlighted)
+            if k == "↵" { b.isEnabled = !send || activeSend }
             if let icon = icons[k] {
-                let config = UIImage.SymbolConfiguration(pointSize: 15, weight: .regular)
-                b.setImage(UIImage(systemName: icon, withConfiguration: config), for: .normal)
-                b.setTitle(nil, for: .normal)
-                if k == "↵" && textDocumentProxy.returnKeyType == .send {
-                    let activeSend = textDocumentProxy.hasText || !raw.isEmpty
-                    b.backgroundColor = activeSend ? UIColor(displayP3Red: 52/255, green: 120/255, blue: 246/255, alpha: 1)
+                if k == "↵" && send {
+                    b.capColor = activeSend ? UIColor(displayP3Red: 52/255, green: 120/255, blue: 246/255, alpha: 1)
                         : UIColor.label.withAlphaComponent(0.15)
                     b.tintColor = activeSend ? .white : .tertiaryLabel
                 } else { b.tintColor = .label }
+                b.showGlyph(icon, fallback: label)
             } else {
                 let printed: String
                 switch label {
@@ -428,11 +739,14 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
     }
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
         super.traitCollectionDidChange(previousTraitCollection)
+        lastPaint = nil
         if isViewLoaded { paint() }
     }
     private func call(_ name: String) -> JSValue? {
         guard ready else { return nil }
-        return js.objectForKeyedSubscript(name)?.call(withArguments:[raw])
+        guard let function = js.objectForKeyedSubscript(name), function.isObject,
+              let value = function.call(withArguments: [raw]), !value.isUndefined, !value.isNull else { return nil }
+        return value
     }
     private func updateMarkedPreview() {
         let proxy = textDocumentProxy
@@ -466,52 +780,117 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
         if id != nil { proxy.unmarkText() }
     }
 
+    // Reuse the first screens of candidates. A keystroke must not allocate
+    // and lay out every single-character match in a large syllable bucket.
     private func refresh() {
         updateMarkedPreview()
+        let wasExpanded = expanded
         expanded = false
-        choices.forEach { $0.removeFromSuperview() }
-        choices.removeAll(keepingCapacity: true)
+        configureTouch()
         paint()
-        var list = call("candidates")?.toArray() as? [[Any]] ?? []
-        if list.isEmpty && !raw.isEmpty { list = [[raw.lowercased(),raw.count]] }
-        for entry in list {
-            guard let word = entry.first as? String, let n = entry.last as? Int else { continue }
-            let b = UIButton(type:.system)
-            b.setTitle(word,for:.normal)
-            b.setTitleColor(n == -1 ? .systemGreen : .label,for:.normal)
-            b.titleLabel?.font = .systemFont(ofSize:20)
-            b.titleLabel?.adjustsFontSizeToFitWidth = true
-            b.addAction(UIAction { [weak self] _ in
-                guard let self, n <= self.raw.count else { return }
-                self.tapFeedback()
-                if n == -1 {
-                    if let json = self.call("persistAction")?.toString() {
-                        UserDefaults.standard.set(json,forKey:"leaf.manual.v1")
-                    }
-                    self.refresh()
-                    return
-                }
-                _ = self.js.objectForKeyedSubscript("recordPick")?.call(withArguments:[self.raw,word,n])
-                self.raw.removeFirst(n)
-                self.accept(word)
-                self.refresh()
-            },for:.touchUpInside)
-            bar.addSubview(b)
-            choices.append(b)
+        let list = call("candidates")?.toArray() as? [[Any]] ?? []
+        candidates = list.compactMap { entry in
+            guard let word = entry.first as? String, let n = entry.last as? Int else { return nil }
+            return (word, n)
         }
-        view.setNeedsLayout()
-        bar.contentOffset = .zero
+        // Partial matches are selectable, but space commits the entire input.
+        // Always show that exact action first, including undecodable suffixes.
+        if !raw.isEmpty, candidates.first?.count != raw.count {
+            candidates.insert((fullConversion(), raw.count), at: 0)
+        }
+        let count = min(candidates.count, UIAccessibility.isVoiceOverRunning ? candidates.count : initialChoices)
+        UIView.performWithoutAnimation {
+            for button in choices where button.isTracking { button.cancelTracking(with: nil) }
+            while choices.count > count {
+                let button = choices.removeLast()
+                button.isHidden = true
+                if choicePool.count < initialChoices { choicePool.append(button) }
+                else { button.removeFromSuperview() }
+            }
+            showChoices(upTo: count)
+            bar.setContentOffset(.zero, animated: false)
+        }
+        // Typing changes candidate widths only. Avoid relaying out the whole
+        // key grid and resetting its touch frames for every letter.
+        if wasExpanded || more.frame.minX <= 0 || surface.cells.isEmpty {
+            view.setNeedsLayout()
+        } else {
+            let layout = KeyboardMetrics(height: surface.bounds.height, compact: compact, rounded: rounded)
+            layoutCandidates(layout, available: layout.header)
+        }
     }
+
+    // Keep each visible slot in place. System buttons crossfade titles on reuse.
+    private func showChoices(upTo limit: Int) {
+        for i in 0..<min(limit, candidates.count) {
+            let item = candidates[i]
+            let b: CandidateButton
+            if i < choices.count {
+                b = choices[i]
+            } else {
+                if let reused = choicePool.popLast() {
+                    b = reused
+                } else {
+                    b = CandidateButton(type: .custom)
+                    b.titleLabel?.font = .systemFont(ofSize: 19)
+                    b.titleLabel?.adjustsFontSizeToFitWidth = true
+                    b.addTarget(self, action: #selector(pickCandidate(_:)), for: .touchUpInside)
+                    bar.addSubview(b)
+                }
+                b.tag = i
+                choices.append(b)
+            }
+            if b.currentTitle != item.word { b.setTitle(item.word, for: .normal) }
+            b.setTitleColor(item.count == -1 ? .systemGreen : .label, for: .normal)
+            b.isHidden = false
+        }
+    }
+
+    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        guard scrollView === bar, choices.count < candidates.count else { return }
+        showChoices(upTo: candidates.count)
+        view.setNeedsLayout()
+    }
+
+    @objc private func pickCandidate(_ button: UIButton) {
+        stopDeleting()
+        guard !syncDocument() else { return }
+        let i = button.tag
+        guard choices.indices.contains(i), choices[i] === button, candidates.indices.contains(i) else { return }
+        let (word, n) = candidates[i]
+        guard n >= -1, n <= raw.count else { return }
+        tapFeedback()
+        if n == -1 {
+            if let json = call("persistAction")?.toString() {
+                UserDefaults.standard.set(json, forKey: "leaf.manual.v1")
+            }
+        } else {
+            _ = js.objectForKeyedSubscript("recordPick")?.call(withArguments: [raw, word, n])
+            confirmTouches(n)
+            raw.removeFirst(n)
+            accept(word)
+        }
+        refresh()
+    }
+
+    private func fullConversion() -> String {
+        call("first")?.toString() ?? raw.lowercased()
+    }
+
     private func commit() {
         guard !raw.isEmpty else { return }
-        let word = call("first")?.toString() ?? raw.lowercased()
+        // A full-length character can also come from the supplementary
+        // character list even if the main decoder has no complete path.
+        let word = candidates.first.flatMap { $0.count == raw.count ? $0.word : nil } ?? fullConversion()
         _ = js.objectForKeyedSubscript("recordPick")?.call(withArguments:[raw,word,raw.count])
+        confirmTouches(raw.count)
         raw = ""
         accept(word)
     }
     @discardableResult
     private func erase() -> Bool {
         if raw.isEmpty {
+            model?.invokeMethod("clear", withArguments: [])
             let proxy = textDocumentProxy
             let selected = !(proxy.selectedText ?? "").isEmpty
             // Some host apps omit context. Fall back to hasText only if it is unavailable.
@@ -527,19 +906,30 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
         } else {
             tapFeedback()
             _ = call("cancelLearning")
+            if adaptive.isOn {
+                model?.invokeMethod("erase", withArguments: [raw.count, ProcessInfo.processInfo.systemUptime])
+            }
             raw.removeLast()
         }
         refresh()
         return true
     }
+    private func stopDeleting() {
+        timer?.invalidate()
+        timer = nil
+    }
+
     @objc private func down(_ b: UIButton) {
-        guard let k = b.accessibilityIdentifier else { return }
+        guard let k = b.accessibilityIdentifier, b.isEnabled, !expanded else { return }
+        syncDocument()
+        // A new keystroke ends any overlapping deletion before it can
+        // remove the new letter, even if the previous finger is still down.
+        stopDeleting()
         if k == "⇧" { held = true; used = false; paint(); return }
         if held { used = true }
         last = 0
         if let next = page.destination(k) {
-            timer?.invalidate()
-            timer = nil
+            model?.invokeMethod("clear", withArguments: [])
             page = next
             mode = 0
             held = false
@@ -548,11 +938,12 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
         }
         switch k {
         case "⌫":
-            timer?.invalidate()
-            timer = nil
-            guard erase() else { return }
+            if mode == 1 { mode = 0 }
+            let document = textDocumentProxy.documentIdentifier
+            guard erase(), document == textDocumentProxy.documentIdentifier else { return }
             let t = Timer(timeInterval: 0.085, repeats: true) { [weak self] tick in
-                guard let self, self.erase() else {
+                guard let self, self.timer === tick, !self.expanded,
+                      document == self.textDocumentProxy.documentIdentifier, self.erase() else {
                     tick.invalidate()
                     return
                 }
@@ -560,6 +951,7 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
             t.fireDate = Date(timeIntervalSinceNow:0.42)
             RunLoop.main.add(t,forMode:.common)
             timer = t
+            return // erase() has already refreshed the preview and candidates.
         case "空格":
             if raw.isEmpty { textDocumentProxy.insertText(" ") } else { commit() }
         case "，","↵":
@@ -576,41 +968,61 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
         refresh()
     }
     @objc private func up(_ b: UIButton) {
-        if b.accessibilityIdentifier == "⇧" && !used {
+        if b.accessibilityIdentifier == "⇧" && held && !used {
             let now = ProcessInfo.processInfo.systemUptime
-            mode = mode == 2 ? 0 : now-last < 0.36 ? 2 : mode == 1 ? 0 : 1
-            last = now
+            mode = mode == 2 ? 0 : mode == 1 ? (now-last < 0.36 ? 2 : 0) : 1
+            last = mode == 1 ? now : 0
         }
         cancel(b)
     }
     @objc private func cancel(_ b: UIButton) {
         if b.accessibilityIdentifier == "⇧" { held = false; paint() }
-        if b.accessibilityIdentifier == "⌫" { timer?.invalidate(); timer = nil }
+        if b.accessibilityIdentifier == "⌫" { stopDeleting() }
     }
+    // Document changes also matter with an empty preedit. A repeat timer,
+    // a pending correction or a manual word proposal can outlive marked text.
+    @discardableResult
+    private func syncDocument() -> Bool {
+        let id = textDocumentProxy.documentIdentifier
+        let previous = activeDocument
+        activeDocument = id
+        guard let previous, previous != id else { return false }
+        resetInput()
+        refresh()
+        return true
+    }
+
+    private func resetInput() {
+        surface.releaseLetters()
+        stopDeleting()
+        held = false
+        used = false
+        mode = 0
+        last = 0
+        markedDocument = nil
+        markedPreview = ""
+        raw = ""
+        model?.invokeMethod("clear", withArguments: [])
+        _ = call("cancelLearning")
+    }
+
     override func textDidChange(_ textInput: UITextInput?) {
         super.textDidChange(textInput)
-        if let id = markedDocument, id != textDocumentProxy.documentIdentifier {
-            markedDocument = nil
-            markedPreview = ""
-            raw = ""
-            _ = call("cancelLearning")
-            refresh()
-        } else if isViewLoaded { paint() }
+        if isViewLoaded, !syncDocument() { paint() }
     }
+
+    override func selectionDidChange(_ textInput: UITextInput?) {
+        super.selectionDidChange(textInput)
+        if isViewLoaded { syncDocument() }
+    }
+
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         feedback = nil
-        timer?.invalidate()
-        timer = nil
-        held = false
-        if let id = markedDocument, id == textDocumentProxy.documentIdentifier {
-            textDocumentProxy.unmarkText()
-        }
-        markedDocument = nil
-        markedPreview = ""
-        _ = call("cancelLearning")
-        raw = ""
-        mode = 0
+        let ownsMark = markedDocument == textDocumentProxy.documentIdentifier
+        resetInput()
+        activeDocument = nil
+        if ownsMark { textDocumentProxy.unmarkText() }
         page = .pinyin
         rebuild()
     }

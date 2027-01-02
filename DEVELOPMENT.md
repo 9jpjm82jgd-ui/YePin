@@ -1,5 +1,11 @@
 # 叶拼 1.0.8 Alpha
 
+## iOS 键盘触控（1.0.18 Alpha）
+
+- Keyboard.swift 在触摸开始时处理字母和附近键缝。候选、箭头和功能键仍由 UIKit 处理。传给 touch.js 的坐标按水平和垂直键距归一化。脚本缺失时退回原生按键。
+- touch.js 与 engine.js 共享 JavaScriptCore 环境。只在相邻字母距离相近时使用拼音前缀、各键偏移和离散程度打分。最多移动约 0.12 个水平键距。上下文仅来自未提交的拼音，组合键仍算一笔。点选部分候选只确认已消费的触点。短时间内删除一笔并改按邻键，可在确认后更新邻键统计。切页、取消、切换文档或重置时清空待学习触点。
+- 运行 node scripts/TestTouch.cjs 测试完整词库下的热区判定。没有词库时可加 --fixture 使用小型测试词表。用 bash scripts/ios.sh 检查布局、编译及扩展资源。真机回归应包含双指按住 ⇧、快速连点同一键、横竖屏、部分选词、退格重打、箭头两侧边界和关停或重置学习。
+
 ## 1.0.8 组合键修复
 
 全拼 pofang、p o f a ⇧ n 和 p o f ⇧ a 都应首选「破防」。打开组合的 n 代表 ng，a 则保留 ai、an、ang、ao 四种路径。所有词表均按展开后的拼音访问，音节边界映射回原始触键。退格一次撤销一个组合。组合候选可能因新匹配的读音和词条改变次序。手动记词仍按原始按键序列保存。
@@ -43,7 +49,7 @@
 
 ## 在 iPhone 运行
 
-工程面向 iPhone，最低 iOS 16。Mac 上用 Xcode 打开 Leaf.xcodeproj。无需装第三方 SDK。两个 target 的 Signing & Capabilities 里选择自己的 Team，将主应用标识 com.example.YePin 换为唯一标识，扩展标识使用同一标识加 .keyboard。选择 Leaf 主应用并运行到设备。进入设置 → 通用 → 键盘 → 键盘 → 添加新键盘，选“叶拼”。回到主应用试打框，长按地球切换。键盘不申请完全访问。移除时在同一设置页删除该键盘。
+工程面向 iPhone，最低 iOS 16。Mac 上用 Xcode 打开 Leaf.xcodeproj。无需装第三方 SDK。两个 target 的 Signing & Capabilities 里选择自己的 Team，将主应用标识 com.example.YePin 换为唯一标识，扩展标识使用同一标识加 .keyboard。选择 Leaf 主应用并运行到设备。进入设置 → 通用 → 键盘 → 键盘 → 添加新键盘，选“叶拼”。回到主应用试打框，长按地球切换。键盘可在未开启完全访问时进行离线输入。移除时在同一设置页删除该键盘。
 
 可在装有 Xcode 的 Mac 上先做模拟器构建检查。
 
@@ -59,4 +65,10 @@ xcodebuild -project Leaf.xcodeproj -target Leaf -sdk iphonesimulator -configurat
 - 修改词库时使用 Python 3，执行 python -m pip install jieba==0.42.1 pypinyin==0.56.0 Pinyin2Hanzi==0.1.1 和 python lex.py。修改网页、解码器或词库后执行 python build.py 重新打包网页。直接使用成品无需 Python。
 - Node.js 下运行 node test.cjs 检查全拼、组合键、400 种双声母及词界。Linux 上另可安装 npm install @sparticuz/chromium puppeteer-core 后运行 node browser.mjs，测试移动视口点按、状态和页面宽度。
 - 已在 Linux 检查 Swift 语法树、项目对象及 plist。尚未在 Xcode 编译、签名或真机测试。Preview.png 为浏览器截图。网页单独提供清空、复制和展开候选，iOS 通过系统代理写入文本，候选栏可横滑。
-- 暂未实现轨迹滑动、跨指轨迹排序、自动学习、上下文语言模型、长按精确选韵母、空格触控板和完整系统表情库。现阶段适合验证键位和组合拼音。不要在试打页面输入敏感信息。
+- 暂未实现轨迹滑动、跨指轨迹排序、自动记词、上下文语言模型、长按精确选韵母、空格触控板和完整系统表情库。现阶段适合验证键位和组合拼音。不要在试打页面输入敏感信息。
+
+## iOS 键盘回归测试
+
+- `node scripts/TestTouch.cjs --fixture` 使用小词表测试自适应触控，包括固定种子的 50,000 步混合操作。仓库根目录的 `node test.cjs` 使用完整词库运行同一组测试。
+- 在安装了 iOS 模拟器运行时的 Mac 上执行 `bash scripts/test-ui.sh`。脚本创建独立模拟器，加载实际键盘控件和词库，使用模拟的 UITextDocumentProxy 检查预编辑、确认、退格、切页、图标与切换输入框。结束时删除专用模拟器。
+- CI 中以日志中的 `YePin keyboard UI checks passed` 为运行通过依据。模拟器运行时缺失时只会编译测试程序，不能算作交互验证。启动、安装或测试超时会报错。模拟输入框没有覆盖第三方 App 的行为，手势、震动、双指连续点按和视觉反馈还需真机验证。
