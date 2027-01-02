@@ -131,6 +131,6 @@ struct KeyboardMetrics {
     func actionFrame(width: CGFloat, expanded: Bool, available: CGFloat) -> CGRect {
         let target = min(width / 3, 76)
         return CGRect(x: width-target, y: 0, width: target,
-                      height: expanded ? min(available, max(80, header)) : header)
+                      height: expanded ? available : header)
     }
 }

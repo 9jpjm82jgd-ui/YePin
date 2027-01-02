@@ -1,12 +1,17 @@
 import UIKit
 import JavaScriptCore
 
-/// A drag that starts on the disclosure button can drift slightly without
-/// cancelling. Never claim a new touch from the candidate strip or top row.
+/// The entire reserved column responds on contact, including the clear
+/// margins around the glyph. Keep accessibility activation on the same path.
 private final class DisclosureButton: UIButton {
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
-        if isTracking { return bounds.insetBy(dx: -10, dy: -10).contains(point) }
-        return super.point(inside: point, with: event)
+        bounds.contains(point)
+    }
+
+    override func accessibilityActivate() -> Bool {
+        guard isEnabled else { return false }
+        sendActions(for: .touchDown)
+        return true
     }
 }
 
@@ -287,8 +292,7 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
         testFeedback.addTarget(self, action: #selector(tapFeedback), for: .touchDown)
         testFeedback.isHidden = true
         surface.addSubview(testFeedback)
-        more.addTarget(self, action: #selector(tapFeedback), for: .touchDown)
-        more.addTarget(self, action: #selector(toggleChoices), for: .touchUpInside)
+        more.addTarget(self, action: #selector(toggleChoices), for: .touchDown)
         chevron.tintColor = .label
         chevron.contentMode = .center
         chevron.isUserInteractionEnabled = false
@@ -386,10 +390,10 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
 
     @objc private func expandBySwipe() {
         guard !expanded else { return }
-        tapFeedback()
         toggleChoices()
     }
     @objc private func toggleChoices() {
+        tapFeedback()
         expanded.toggle()
         if expanded {
             timer?.invalidate()
@@ -423,10 +427,12 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
         let footer: CGFloat = (controls ? 44 : 0) + (diagnostics ? 36 : 0) + 90
         let available = expanded ? max(1, h-footer) : top
         more.frame = layout.actionFrame(width: w, expanded: expanded, available: available)
-        let arrowY = more.bounds.midY
-        chevron.frame = CGRect(x: 0, y: snap(arrowY-14), width: more.bounds.width, height: 28)
+        surface.bringSubviewToFront(more)
+        // Keep the chevron in place when the candidates expand.
+        let arrowY = min(center, more.bounds.midY)
+        chevron.frame = CGRect(x: 0, y: snap(arrowY-11), width: more.bounds.width, height: 22)
         chevron.image = UIImage(systemName: expanded ? "chevron.up" : "chevron.down",
-            withConfiguration: UIImage.SymbolConfiguration(pointSize: 19, weight: .semibold))
+            withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .medium))
         more.accessibilityLabel = expanded ? "收起候选" : "展开候选"
         divider.frame = CGRect(x: more.frame.minX, y: snap(expanded ? max(0, arrowY-17) : layout.dividerY),
                                width: 1, height: expanded ? min(34, available) : layout.divider)

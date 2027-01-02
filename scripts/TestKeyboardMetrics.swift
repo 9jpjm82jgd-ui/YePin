@@ -43,6 +43,12 @@ enum GeometryChecks {
                 precondition(button.maxY == reference.row(0, scale: scale).y)
             }
         }
+        // The full blank area to the right of the divider is tappable.
+        for x in 326..<402 {
+            for y in 0..<44 {
+                precondition(action.contains(CGPoint(x: x, y: y)))
+            }
+        }
         let tall = KeyboardMetrics(height: 250, compact: false, rounded: true)
         precondition(tall.highlight == 37 && tall.center == 22.5)
         for (i, expected) in [49, 103, 157, 209].enumerated() {
@@ -63,7 +69,9 @@ enum GeometryChecks {
                     precondition(action.maxX == 402 && action.maxY == m.header)
                     let room = max(1, h - 126)
                     let close = m.actionFrame(width: 402, expanded: true, available: room)
-                    precondition(close.height <= room && close.height >= min(80, room))
+                    precondition(close.height == room && close.minX == action.minX)
+                    precondition(close.contains(CGPoint(x: 401, y: room - 0.5)))
+                    precondition(!close.contains(CGPoint(x: 401, y: room)))
                     for scale in [CGFloat(2), CGFloat(3)] {
                         var end = (action.maxY * scale).rounded() / scale
                         for i in 0..<4 {
