@@ -32,8 +32,8 @@ import sys
 import zipfile
 
 payload, out = map(Path, sys.argv[1:])
-ipa = out / "YP16.ipa"
-bundle = out / "YePin-1.0.16-Store.zip"
+ipa = out / "YP17.ipa"
+bundle = out / "YePin-1.0.17-Store.zip"
 
 def entries(folder):
     yield folder
@@ -65,8 +65,8 @@ with zipfile.ZipFile(bundle, "w", zipfile.ZIP_DEFLATED, allowZip64=False, compre
 PY
 (
   cd out
-  unzip -tq YP16.ipa
-  unzip -tq YePin-1.0.16-Store.zip
-  unzip -p YePin-1.0.16-Store.zip YP16.ipa | cmp - YP16.ipa
-  shasum -a 256 YP16.ipa YePin-1.0.16-Store.zip > SHA256SUMS.txt
+  unzip -tq YP17.ipa
+  unzip -tq YePin-1.0.17-Store.zip
+  unzip -p YePin-1.0.17-Store.zip YP17.ipa | cmp - YP17.ipa
+  shasum -a 256 YP17.ipa YePin-1.0.17-Store.zip > SHA256SUMS.txt
 )
