@@ -71,4 +71,4 @@ xcodebuild -project Leaf.xcodeproj -target Leaf -sdk iphonesimulator -configurat
 
 - `node scripts/TestTouch.cjs --fixture` 使用小词表测试自适应触控，包括固定种子的 50,000 步混合操作。仓库根目录的 `node test.cjs` 使用完整词库运行同一组测试。
 - 在安装了 iOS 模拟器运行时的 Mac 上执行 `bash scripts/test-ui.sh`。脚本创建独立模拟器，加载实际键盘控件和词库，使用模拟的 UITextDocumentProxy 检查预编辑、确认、退格、切页、图标与切换输入框。结束时删除专用模拟器。
-- CI 中以日志中的 `YePin keyboard UI checks passed` 为运行通过依据。模拟器运行时缺失或启动超时只会编译测试程序，不能算作交互验证。模拟输入框没有覆盖第三方 App 的行为，手势、震动、双指连续点按和视觉反馈还需真机验证。
+- CI 中以日志中的 `YePin keyboard UI checks passed` 为运行通过依据。模拟器运行时缺失时只会编译测试程序，不能算作交互验证。启动、安装或测试超时会报错。模拟输入框没有覆盖第三方 App 的行为，手势、震动、双指连续点按和视觉反馈还需真机验证。

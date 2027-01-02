@@ -27,8 +27,9 @@ private final class CandidateButton: UIButton {
     var lift: CGFloat = 0 {
         didSet { if lift != oldValue { setNeedsLayout() } }
     }
-    override func titleRect(forContentRect contentRect: CGRect) -> CGRect {
-        super.titleRect(forContentRect: contentRect).offsetBy(dx: 0, dy: -lift)
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        titleLabel?.center.y = bounds.midY - lift
     }
 }
 

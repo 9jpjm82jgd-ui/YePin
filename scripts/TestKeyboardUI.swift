@@ -81,6 +81,14 @@ final class TestApp: UIResponder, UIApplicationDelegate {
         precondition(key("空格").subviews.compactMap { $0 as? UILabel }.contains { $0.text == "拼" && !$0.isHidden })
         tap("空格")
         precondition(editor.text == "你好" && editor.marked.isEmpty)
+        for c in "nihao" { tap(String(c)) }
+        let partial = bar.subviews.compactMap { $0 as? UIButton }.first { !$0.isHidden && $0.currentTitle == "你" }
+        precondition(partial != nil)
+        partial?.sendActions(for: .touchUpInside)
+        precondition(editor.text == "你好你" && editor.marked == "hao")
+        tap("空格")
+        precondition(editor.text == "你好你好" && editor.marked.isEmpty)
+        editor.text = "你好"
         for c in "niv" { tap(String(c)) }
         let shown = first().currentTitle!
         tap("空格")
@@ -88,6 +96,14 @@ final class TestApp: UIResponder, UIApplicationDelegate {
         for _ in 0..<10 { tap("n") }
         for _ in 0..<10 { tap("⌫") }
         precondition(editor.text == "你好" + shown && editor.marked.isEmpty)
+        key("⇧").sendActions(for: .touchDown)
+        tap("z")
+        key("⇧").sendActions(for: .touchUpInside)
+        precondition(editor.marked == "zh")
+        tap("⌫")
+        tap("a")
+        precondition(editor.marked == "a")
+        tap("⌫")
         tap("123"); tap("1"); tap("#+="); tap("#"); tap("拼音")
         precondition(editor.text.hasSuffix("1#"))
         tap("candidateDisclosure")

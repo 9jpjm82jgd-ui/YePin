@@ -36,18 +36,18 @@ if [[ -z "$runtime" ]]; then
 fi
 device=$(xcrun simctl create "YePin Checks" com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro "$runtime")
 python3 - "$device" "$app" <<'PY'
-import os, sys, subprocess
+import sys, subprocess
 device, app = sys.argv[1:]
-try:
-    subprocess.run(['xcrun', 'simctl', 'bootstatus', device, '-b'], check=True, timeout=240)
-except subprocess.TimeoutExpired:
-    if not os.environ.get('CI'):
-        raise
-    print("::warning::Simulator boot timed out. UI harness compiled but UIKit checks did not run.")
-    sys.exit(0)
-subprocess.run(['xcrun', 'simctl', 'install', device, app], check=True, timeout=60)
-result = subprocess.run(['xcrun', 'simctl', 'launch', '--console', sys.argv[1], 'org.yepin.Checks'],
-                        timeout=90, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+# On the Intel CI image first boot runs data migration, and the first
+# application install can take several minutes even after bootstatus.
+def simctl(*args, timeout=600):
+    print("Simulator:", args[0], flush=True)
+    return subprocess.run(['xcrun', 'simctl', *args], check=True, timeout=timeout,
+                          stdout=subprocess.PIPE if args[0] == 'launch' else None,
+                          stderr=subprocess.STDOUT, text=True)
+simctl('bootstatus', device, '-b')
+simctl('install', device, app)
+result = simctl('launch', '--console', device, 'org.yepin.Checks', timeout=180)
 print(result.stdout)
 if "YePin keyboard UI checks passed" not in result.stdout:
     sys.exit("UIKit checks failed")
