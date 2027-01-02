@@ -485,7 +485,7 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
             b.titleEdgeInsets = UIEdgeInsets(top: expanded ? 0 : -lift, left: 0, bottom: expanded ? 0 : lift, right: 0)
             let title = (b.currentTitle ?? "") as NSString
             let ink = title.size(withAttributes: [.font: b.titleLabel?.font ?? UIFont.systemFont(ofSize: 19)]).width
-            let slot = min(41 * scale, bar.bounds.width / 9)
+            let slot = min(41 * scale, bar.bounds.width / 8)
             let cw = min(bar.bounds.width, max(slot, ink + 18 * scale))
             if expanded && cx + cw > bar.bounds.width && cx > 0 { cx = 0; cy += cellH }
             b.frame = CGRect(x: cx, y: cy, width: cw, height: cellH)
@@ -505,7 +505,7 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
                 let (x, width) = page.column(j, row: r, count: row.count, width: w)
                 let rowFrame = layout.row(r, scale: pixels)
                 b.frame = CGRect(x: snap(x), y: rowFrame.y, width: snap(x+width)-snap(x), height: rowFrame.height)
-                b.layer.cornerRadius = min(8 * scale, b.bounds.height * 0.215)
+                b.layer.cornerRadius = min(7 * scale, b.bounds.height * 0.20)
                 let k = b.accessibilityIdentifier
                 let size: CGFloat
                 if k == "拼音" { size = 14 }
@@ -514,7 +514,7 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
                 else { size = min(page == .pinyin ? 24 : 22, layout.pitch * 0.57) }
                 b.titleLabel?.font = .systemFont(ofSize: size)
                 if b.accessibilityIdentifier == "空格" {
-                    badge.frame = CGRect(x: width-19, y: b.bounds.height-19, width: 17, height: 17)
+                    badge.frame = CGRect(x: width-21, y: b.bounds.height-19, width: 17, height: 17)
                 }
             }
         }
@@ -536,7 +536,7 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
                 if k == "⇧" && mode == 2 { label = "⇪" }
             }
             let active = k == "⇧" && combo
-            b.backgroundColor = active ? .systemGreen : green
+            b.backgroundColor = active ? .systemGreen : (green && combo)
                 ? (dark ? UIColor(red:0.19,green:0.34,blue:0.26,alpha:1) : UIColor(red:0.83,green:0.93,blue:0.85,alpha:1))
                 : (dark ? UIColor(white:0.31,alpha:1) : .white)
             b.setTitleColor(.label,for:.normal)

@@ -28,11 +28,11 @@ struct LeafApp: App {
                         Label("长按地球键，选择系统「表情符号」。", systemImage: "globe")
                     }
                     Section("组合输入") {
-                        Text("绿色键是元音。点 ⇧ 组合一次，按住可连续组合，双击锁定。‹a› 等标记代表多个可能的韵母。横滑候选栏查看更多结果。")
+                        Text("组合模式下，元音键显示为浅绿色。点 ⇧ 组合一次，按住可连续组合，双击锁定。‹a› 等标记代表多个可能的韵母。横滑候选栏查看更多结果。")
                         Text("普通模式点 ，输入逗号。组合模式同一位置输入句号。长按退格可连续删除。")
                     }
                     Section("关于") {
-                        Text("1.0.17 Alpha · 使用雾凇拼音、清华大学开放中文词库等数据。")
+                        Text("1.0.18 Alpha · 使用雾凇拼音、清华大学开放中文词库等数据。")
                         Text((try? String(contentsOf: Bundle.main.url(forResource: "Notices", withExtension: "txt") ?? URL(fileURLWithPath: "/"), encoding: .utf8)) ?? "").font(.caption)
                     }
                 }.navigationTitle("叶拼")

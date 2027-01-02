@@ -96,7 +96,7 @@ struct KeyboardMetrics {
 
     init(height: CGFloat, compact: Bool, rounded: Bool) {
         let h = max(100, height)
-        let minimum: CGFloat = compact ? 34 : 44
+        let minimum: CGFloat = compact ? 34 : (rounded ? 33 : 42)
         let maximum: CGFloat = compact ? 41 : 53
         let nominalGrid: CGFloat = compact ? 154 : 201
         header = min(h * 0.26, max(minimum, min(maximum, h - nominalGrid)))
@@ -109,8 +109,7 @@ struct KeyboardMetrics {
         let grid = h - header
         let preferredGap: CGFloat = compact ? 5 : 11
         let preferredKey: CGFloat = compact ? 35 : 43
-        // Give the taller header room by using the inter-row gaps first.
-        let minimumGap: CGFloat = compact ? 4 : 6
+        let minimumGap: CGFloat = compact ? 4 : 8
         let normalGap = min(grid * 0.055, preferredGap, max(minimumGap, (grid - 4 * preferredKey) / 3))
         key = (grid - 3 * normalGap) / 4
         // At a grid height of 201 pt the last key ends 4 pt above the reference edge.
@@ -129,7 +128,7 @@ struct KeyboardMetrics {
     }
 
     func actionFrame(width: CGFloat, expanded: Bool, available: CGFloat) -> CGRect {
-        let target = min(width / 3, 76)
+        let target = min(width / 3, 46)
         return CGRect(x: width-target, y: 0, width: target,
                       height: expanded ? available : header)
     }

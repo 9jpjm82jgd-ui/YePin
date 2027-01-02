@@ -23,31 +23,40 @@ enum GeometryChecks {
         precondition(KeyboardHeight(saved: nil).value == 0)
         checkPages()
         let small = KeyboardMetrics(height: 226, compact: false, rounded: true)
-        precondition(small.header == 44 && small.key >= 41)
+        precondition(small.header == 33 && small.key >= 42)
         // The arrow reserves a full row without intercepting first-row letters.
         for height in [CGFloat(237), 238, 250] {
             let phone = KeyboardMetrics(height: height, compact: false, rounded: true)
-            precondition(phone.header >= 44 && phone.key == 43)
+            precondition(phone.header == height - 201 && phone.key == 43)
         }
         let reference = KeyboardMetrics(height: 238, compact: false, rounded: true)
         let action = reference.actionFrame(width: 402, expanded: false, available: reference.header)
-        precondition(action == CGRect(x: 326, y: 0, width: 76, height: 44))
-        precondition(action.contains(CGPoint(x: 327, y: 1)))
-        precondition(action.contains(CGPoint(x: 401, y: 43)))
-        precondition(!action.contains(CGPoint(x: 325, y: 20)))
-        precondition(!action.contains(CGPoint(x: 380, y: 44)))
+        precondition(action == CGRect(x: 356, y: 0, width: 46, height: 37))
+        precondition(action.contains(CGPoint(x: 357, y: 1)))
+        precondition(action.contains(CGPoint(x: 401, y: 36)))
+        precondition(!action.contains(CGPoint(x: 355, y: 20)))
+        precondition(!action.contains(CGPoint(x: 380, y: 37)))
         for width in [CGFloat(320), 375, 390, 402, 430, 852] {
             let button = reference.actionFrame(width: width, expanded: false, available: reference.header)
-            precondition(button.maxX == width && button.width == 76)
+            precondition(button.maxX == width && button.width == 46)
             for scale in [CGFloat(2), CGFloat(3)] {
                 precondition(button.maxY == reference.row(0, scale: scale).y)
             }
         }
         // The full blank area to the right of the divider is tappable.
-        for x in 326..<402 {
-            for y in 0..<44 {
+        for x in 356..<402 {
+            for y in 0..<37 {
                 precondition(action.contains(CGPoint(x: x, y: y)))
             }
+        }
+        // 1206 px wide at 3x. The host ends the extension at y = 2397 px.
+        let origin = CGFloat(2397 - 238 * 3)
+        precondition(action.midX * 3 == 1137)
+        precondition(origin + reference.center * 3 == 1719)
+        for (i, target) in [1794, 1956, 2118, 2274].enumerated() {
+            let frame = reference.row(i, scale: 3)
+            precondition(origin + frame.y * 3 == CGFloat(target))
+            precondition(frame.height == (i == 3 ? 41 : 43))
         }
         let tall = KeyboardMetrics(height: 250, compact: false, rounded: true)
         precondition(tall.highlight == 37 && tall.center == 22.5)

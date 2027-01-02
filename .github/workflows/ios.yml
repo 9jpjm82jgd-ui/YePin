@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       release:
-        description: Publish the 1.0.17 Alpha prerelease after a successful build
+        description: Publish the 1.0.18 Alpha prerelease after a successful build
         type: boolean
         default: false
 permissions:
@@ -54,12 +54,12 @@ jobs:
         run: bash scripts/ios.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: YePin-1.0.17-unsigned
+          name: YePin-1.0.18-unsigned
           path: out/
           if-no-files-found: error
   publish:
     needs: [verify, build]
-    if: github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && inputs.release) || (github.repository == '9jpjm82jgd-ui/YePin' && github.event_name == 'push' && github.event.before == '7d97cbe5afe7ce3d2deb85cdabf5d78a6c4aa47d' && startsWith(github.event.head_commit.message, 'Release YePin 1.0.17 Alpha')))
+    if: github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && inputs.release) || (github.repository == '9jpjm82jgd-ui/YePin' && github.event_name == 'push' && github.event.before == '7d97cbe5afe7ce3d2deb85cdabf5d78a6c4aa47d' && startsWith(github.event.head_commit.message, 'Release YePin 1.0.18 Alpha')))
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -69,15 +69,15 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: YePin-1.0.17-unsigned
+          name: YePin-1.0.18-unsigned
           path: out
       - name: Publish prerelease
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           (cd out && sha256sum -c SHA256SUMS.txt)
-          if gh release view v1.0.17-alpha >/dev/null 2>&1; then
+          if gh release view v1.0.18-alpha >/dev/null 2>&1; then
             echo "Prerelease already published, leaving it unchanged."
             exit 0
           fi
-          gh release create v1.0.17-alpha --target "$GITHUB_SHA" --prerelease --title "叶拼 1.0.17 Alpha · 自适应触控与候选栏箭头" --notes-file RELEASE.md out/*
+          gh release create v1.0.18-alpha --target "$GITHUB_SHA" --prerelease --title "叶拼 1.0.18 Alpha · 键盘布局与自适应触控" --notes-file RELEASE.md out/*
