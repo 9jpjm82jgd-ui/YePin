@@ -19,6 +19,33 @@ private class KeyCap: UIButton {
     // The UIButton fills its entire cell. Only the drawn cap is inset.
     var capFrame = CGRect.zero
     private var face: CGRect { capFrame.offsetBy(dx: -frame.minX, dy: -frame.minY) }
+    // Keep functional symbols above the cap layers regardless of UIButton's
+    // internal subview order. The icon never intercepts the touch.
+    private var glyph: UIImageView?
+    func showGlyph(_ name: String, fallback: String) {
+        let symbol = UIImage(systemName: name, withConfiguration:
+            UIImage.SymbolConfiguration(pointSize: 15, weight: .regular))
+        guard let symbol else {
+            glyph?.isHidden = true
+            setTitle(fallback, for: .normal)
+            return
+        }
+        setTitle(nil, for: .normal)
+        let image = glyph ?? UIImageView()
+        if glyph == nil {
+            image.contentMode = .center
+            image.isUserInteractionEnabled = false
+            image.isAccessibilityElement = false
+            addSubview(image)
+            glyph = image
+        }
+        image.image = symbol.withRenderingMode(.alwaysTemplate)
+        image.tintColor = tintColor
+        image.isHidden = false
+        image.frame = face
+        bringSubviewToFront(image)
+    }
+
     private lazy var fill: CALayer = {
         let layer = CALayer()
         layer.cornerCurve = .continuous
@@ -39,6 +66,7 @@ private class KeyCap: UIButton {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         fill.frame = face
+        glyph?.frame = face
         fill.cornerRadius = radius
         shade.frame = fill.bounds
         shade.cornerRadius = radius
@@ -287,8 +315,8 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
     private let js = JSContext()!
     private let dimensions = UILabel()
     private let firstBackground = UIView()
-    private var markedDocument: UUID?
-    private var markedPreview = ""
+    private var compositionDocument: UUID?
+    private let composition = UILabel()
     private let bar = UIScrollView()
     private let more = DisclosureButton(type: .custom)
     private let chevron = UIImageView()
@@ -380,6 +408,14 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
         more.accessibilityHint = "显示或隐藏候选词和键盘设置"
         divider.isUserInteractionEnabled = false
         divider.backgroundColor = UIColor.label.withAlphaComponent(0.22)
+        composition.textAlignment = .center
+        composition.font = .systemFont(ofSize: 16)
+        composition.textColor = .label
+        composition.adjustsFontSizeToFitWidth = true
+        composition.minimumScaleFactor = 0.8
+        composition.lineBreakMode = .byTruncatingHead
+        composition.isUserInteractionEnabled = false
+        composition.isAccessibilityElement = false
         badge.font = .systemFont(ofSize: 13)
         badge.text = "拼"
         badge.textColor = .tertiaryLabel
@@ -433,7 +469,6 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
         keys = rows.map { row in row.map { k in
             let letter = page == .pinyin && k.count == 1 && k.first?.isLetter == true
             let b: KeyCap = letter ? LetterKey(type: .custom) : KeyCap(type: .custom)
-            b.adjustsImageWhenHighlighted = false
             b.accessibilityIdentifier = k
             b.titleLabel?.adjustsFontSizeToFitWidth = true
             b.titleLabel?.font = .systemFont(ofSize: k.count > 1 ? 17 : 25)
@@ -444,7 +479,10 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
                 b.addTarget(self, action: #selector(cancel(_:)), for: .touchDragExit)
             }
             b.tintColor = .label
-            if k == "空格" { b.addSubview(badge) }
+            if k == "空格" {
+                b.addSubview(badge)
+                b.addSubview(composition)
+            }
             if k == "地球" {
                 b.accessibilityHint = "长按或上滑选择其他键盘"
                 b.addTarget(self, action: #selector(confirmBeforeSwitch), for: .touchDown)
@@ -604,6 +642,7 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
                 key.place(in: hits[r][j], radius: min(7 * scale, key.capFrame.height * 0.20))
                 if key.accessibilityIdentifier == "空格" {
                     let face = key.convert(key.capFrame, from: surface)
+                    composition.frame = face.insetBy(dx: min(7, face.width / 6), dy: 0)
                     badge.frame = CGRect(x: face.maxX-21, y: face.maxY-19, width: 17, height: 17)
                 }
             }
@@ -644,14 +683,12 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
             b.setTitleColor(.label,for:.normal)
             b.setTitleColor(.label,for:.highlighted)
             if let icon = icons[k] {
-                let config = UIImage.SymbolConfiguration(pointSize: 15, weight: .regular)
-                b.setImage(UIImage(systemName: icon, withConfiguration: config), for: .normal)
-                b.setTitle(nil, for: .normal)
                 if k == "↵" && send {
                     b.capColor = activeSend ? UIColor(displayP3Red: 52/255, green: 120/255, blue: 246/255, alpha: 1)
                         : UIColor.label.withAlphaComponent(0.15)
                     b.tintColor = activeSend ? .white : .tertiaryLabel
                 } else { b.tintColor = .label }
+                b.showGlyph(icon, fallback: label)
             } else {
                 let printed: String
                 switch label {
@@ -678,42 +715,31 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
         guard ready else { return nil }
         return js.objectForKeyedSubscript(name)?.call(withArguments:[raw])
     }
-    private func updateMarkedPreview() {
-        let proxy = textDocumentProxy
-        if raw.isEmpty {
-            if let id = markedDocument {
-                markedDocument = nil
-                markedPreview = ""
-                if id == proxy.documentIdentifier && (proxy.selectedText ?? "").isEmpty {
-                    proxy.setMarkedText("", selectedRange: NSRange(location: 0, length: 0))
-                    proxy.unmarkText()
-                }
-            }
-            return
+    // Keep preedit in the extension. Replacing marked text on every tap
+    // can make the host animate its composer and change its selection.
+    private func updatePreview() {
+        compositionDocument = raw.isEmpty ? nil : textDocumentProxy.documentIdentifier
+        let preview = raw.isEmpty ? "" : (call("display")?.toString() ?? raw.lowercased())
+        UIView.performWithoutAnimation {
+            composition.text = preview
+            composition.isHidden = preview.isEmpty
+            badge.isHidden = !preview.isEmpty
+            composition.superview?.accessibilityValue = preview.isEmpty ? nil : preview
         }
-        let preview = call("display")?.toString() ?? raw.lowercased()
-        let id = proxy.documentIdentifier
-        guard markedDocument != id || markedPreview != preview else { return }
-        markedDocument = id
-        markedPreview = preview
-        proxy.setMarkedText(preview, selectedRange: NSRange(location: preview.utf16.count, length: 0))
     }
 
     private func accept(_ word: String) {
         let proxy = textDocumentProxy
-        let id = markedDocument
-        markedDocument = nil
-        markedPreview = ""
+        let id = compositionDocument
+        compositionDocument = nil
         guard id == nil || id == proxy.documentIdentifier else { raw = ""; return }
-        // insertText replaces an active marked range and also works in plain fields.
         proxy.insertText(word)
-        if id != nil { proxy.unmarkText() }
     }
 
     // Reuse the first screens of candidates. A keystroke must not allocate
     // and lay out every single-character match in a large syllable bucket.
     private func refresh() {
-        updateMarkedPreview()
+        updatePreview()
         expanded = false
         configureTouch()
         paint()
@@ -879,13 +905,12 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
     }
     override func textDidChange(_ textInput: UITextInput?) {
         super.textDidChange(textInput)
-        if let id = markedDocument, id != textDocumentProxy.documentIdentifier {
+        if let id = compositionDocument, id != textDocumentProxy.documentIdentifier {
             surface.releaseLetters()
             timer?.invalidate()
             timer = nil
             held = false
-            markedDocument = nil
-            markedPreview = ""
+            compositionDocument = nil
             model?.invokeMethod("clear", withArguments: [])
             raw = ""
             _ = call("cancelLearning")
@@ -899,11 +924,7 @@ final class KeyboardViewController: UIInputViewController, UIGestureRecognizerDe
         timer?.invalidate()
         timer = nil
         held = false
-        if let id = markedDocument, id == textDocumentProxy.documentIdentifier {
-            textDocumentProxy.unmarkText()
-        }
-        markedDocument = nil
-        markedPreview = ""
+        compositionDocument = nil
         _ = call("cancelLearning")
         raw = ""
         mode = 0
